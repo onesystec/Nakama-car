@@ -88,6 +88,15 @@ def test_workers_area_profile_and_diagnosis_to_estimate(client):
     third = mechanic.post("/api/v1/diagnoses", json={"license_plate": "AB123CD", "complaint": "Cliente rinuncia"}).json()
     assert body.post(f"/api/v1/diagnoses/{third['id']}/reject", json={}).status_code == 404
     assert mechanic.post(f"/api/v1/diagnoses/{third['id']}/reject", json={"note": "Il cliente non procede"}).json()["status"] == "REJECTED"
+    # A wrong plate can be corrected, also after the office rejected it: it goes back to "waiting".
+    typo = mechanic.post("/api/v1/diagnoses", json={"license_plate": "ZZ999ZZ", "make": "Fiat", "model": "Panda"}).json()
+    assert typo["vehicle"]["model"] == "Panda"
+    assert c.post(f"/api/v1/diagnoses/{typo['id']}/reject", json={"note": "Targa errata"}).json()["status"] == "REJECTED"
+    fixed = mechanic.put(f"/api/v1/diagnoses/{typo['id']}", json={"license_plate": "ab 456 cd", "make": "Fiat", "model": "Panda", "complaint": "Corretta"})
+    assert fixed.status_code == 200, fixed.text
+    assert fixed.json()["license_plate"] == "AB456CD" and fixed.json()["status"] == "SENT" and fixed.json()["review_note"] is None
+    assert not [v for v in c.get("/api/v1/vehicles").json() if v["license_plate"] == "ZZ999ZZ"]  # the wrong one is gone
+    assert mechanic.delete(f"/api/v1/diagnoses/{typo['id']}").status_code == 204
     assert mechanic.delete(f"/api/v1/diagnoses/{third['id']}").status_code == 204
     assert c.delete(f"/api/v1/diagnoses/{second['id']}").status_code == 204
     assert c.delete(f"/api/v1/diagnoses/{diagnosis['id']}").status_code == 409  # it already has an estimate
