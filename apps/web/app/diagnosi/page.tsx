@@ -66,6 +66,8 @@ export default function DiagnosiPage() {
   const [pendingPhotos, setPendingPhotos] = useState<PendingPhoto[]>([]);
   const [savedPhotos, setSavedPhotos] = useState<SavedPhoto[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
+  const [editingPlate, setEditingPlate] = useState("");
+  const autoFilled = useRef({ make: "", model: "" });
   const [list, setList] = useState<Diagnosis[]>([]);
   const [filter, setFilter] = useState<"SENT" | "CONVERTED" | "REJECTED" | "">("SENT");
   const [message, setMessage] = useState("");
@@ -170,6 +172,8 @@ export default function DiagnosiPage() {
 
   function edit(item: Diagnosis) {
     setEditing(item.id);
+    setEditingPlate(item.license_plate.replace(/[^A-Z0-9]/g, ""));
+    autoFilled.current = { make: item.vehicle?.make || "", model: item.vehicle?.model || "" };
     setForm({
       license_plate: item.license_plate, make: item.vehicle?.make || "", model: item.vehicle?.model || "", work_type: item.work_type, mileage: item.mileage ? String(item.mileage) : "", fuel_level: item.fuel_level,
       complaint: item.complaint || "", findings: item.findings || "", urgency: item.urgency, labor_hours: Number(item.labor_hours),
@@ -189,8 +193,9 @@ export default function DiagnosiPage() {
   const [plateNote, setPlateNote] = useState("");
   const [plateSearch, setPlateSearch] = useState<"idle" | "new" | "searching" | "saving">("idle");
   const plateKey = form.license_plate.replace(/[^A-Z0-9]/g, "");
+  // Editing a diagnosis with a corrected plate behaves like a new plate: make and model follow the new vehicle.
+  const plateChanged = Boolean(editing) && plateKey !== editingPlate;
   // Make/model put in by a lookup belong to that plate: a different plate must not inherit them.
-  const autoFilled = useRef({ make: "", model: "" });
   const fillVehicle = useCallback((make: string | null, model: string | null, replace: boolean) => {
     setForm((current) => {
       const next = { ...current, make: replace ? make || current.make : current.make || make || "", model: replace ? model || current.model : current.model || model || "" };
@@ -241,7 +246,7 @@ export default function DiagnosiPage() {
     setPlateData(null);
     setPlateNote("");
     setPlateSearch("idle");
-    if (!editing) {
+    if (!editing || plateChanged) {
       setForm((current) => ({
         ...current,
         make: current.make === autoFilled.current.make ? "" : current.make,
@@ -256,7 +261,7 @@ export default function DiagnosiPage() {
       apiFetch(`/diagnoses/vehicle/${encodeURIComponent(plateKey)}`).then(async (response) => {
         if (cancelled) return;
         if (response.status === 404) {
-          if (editing) return;
+          if (editing && !plateChanged) return;
           setPlateSearch("new");
           if (italian) await lookupPlateData(plateKey, () => !cancelled);
           return;
@@ -266,13 +271,13 @@ export default function DiagnosiPage() {
         if (cancelled) return;
         setKnown(found);
         setPlateSearch("new");
-        if (!editing) fillVehicle(found.make, found.model, false);
+        if (!editing || plateChanged) fillVehicle(found.make, found.model, false);
         // Registered without make or model: show what the plate service says, ready to be registered.
-        if (!editing && italian && !(found.make && found.model)) await lookupPlateData(plateKey, () => !cancelled);
+        if ((!editing || plateChanged) && italian && !(found.make && found.model)) await lookupPlateData(plateKey, () => !cancelled);
       }).catch(() => undefined);
     }, 350);
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [plateKey, editing, lookupPlateData, fillVehicle]);
+  }, [plateKey, editing, plateChanged, lookupPlateData, fillVehicle]);
 
   // Every detail we have of the vehicle, so the mechanic sees what it is before writing the diagnosis.
   function vehicleRows(data: VehicleData, extra: [string, string | null][] = []) {
@@ -398,7 +403,7 @@ export default function DiagnosiPage() {
               </div>
               <div className="vehicle-card-actions">
                 <button type="button" className={showSheet ? "primary" : "secondary"} onClick={() => setShowSheet(!showSheet)}>{t("Scheda tecnica")}</button>
-                {!editing && !plateData && <button type="button" className="secondary" disabled={plateSearch === "searching"} onClick={() => void lookupPlateData(plateKey)}>{t(plateSearch === "searching" ? "Ricerca in corso…" : "Cerca dati veicolo")}</button>}
+                {(!editing || plateChanged) && !plateData && <button type="button" className="secondary" disabled={plateSearch === "searching"} onClick={() => void lookupPlateData(plateKey)}>{t(plateSearch === "searching" ? "Ricerca in corso…" : "Cerca dati veicolo")}</button>}
               </div>
             </div>
           )}
@@ -532,7 +537,7 @@ export default function DiagnosiPage() {
             {item.estimate_number && <p className="hint">{t("Preventivo")} {item.estimate_number}{item.case_number ? ` · ${t("Pratica")} ${item.case_number}` : ""}</p>}
             <div className="table-actions">
               {item.status === "SENT" && manager && <button className="primary" disabled={converting === item.id} onClick={() => toEstimate(item)}>€ {t("Crea preventivo")}</button>}
-              {item.status === "SENT" && <button className="secondary" onClick={() => edit(item)}>{t("Modifica")}</button>}
+              {item.status !== "CONVERTED" && <button className="secondary" onClick={() => edit(item)}>{t("Modifica")}</button>}
               {item.status === "SENT" && <button className="tone-button rejected" onClick={() => reject(item)}>✖ {t("Rifiutata")}</button>}
               {!item.estimate_id && item.status !== "CONVERTED" && <button className="ghost" onClick={() => remove(item)}>🗑 {t("Elimina")}</button>}
               {item.estimate_id && manager && <a className="secondary link-button" href={`/preventivi?id=${item.estimate_id}`}>{t("Apri preventivo")}</a>}

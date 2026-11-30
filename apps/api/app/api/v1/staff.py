@@ -639,12 +639,42 @@ def read_diagnosis(diagnosis_id: UUID, db: Session = Depends(get_db), auth: Auth
     return diagnosis_dict(db, get_diagnosis(db, auth, diagnosis_id))
 
 
+def drop_unused_vehicle(db: Session, tenant_id, vehicle_id, diagnosis: Diagnosis) -> None:
+    """A wrong plate typed in a diagnosis leaves a vehicle without customer behind: remove it once nothing uses it."""
+    if vehicle_id is None or vehicle_id == diagnosis.vehicle_id:
+        return
+    vehicle = db.get(Vehicle, vehicle_id)
+    if vehicle is None or vehicle.tenant_id != tenant_id or vehicle.customer_id is not None:
+        return
+    used = (
+        db.scalar(select(RepairCase.id).where(RepairCase.vehicle_id == vehicle_id).limit(1)),
+        db.scalar(select(Diagnosis.id).where(Diagnosis.vehicle_id == vehicle_id, Diagnosis.id != diagnosis.id).limit(1)),
+    )
+    if any(used):
+        return
+    try:
+        with db.begin_nested():
+            db.delete(vehicle)
+            db.flush()
+    except Exception:
+        return
+
+
 @router.put("/diagnoses/{diagnosis_id}")
 def update_diagnosis(diagnosis_id: UUID, payload: DiagnosisIn, db: Session = Depends(get_db), auth: AuthContext = Depends(require_permission("work_order.read"))):
     diagnosis = get_diagnosis(db, auth, diagnosis_id)
-    if diagnosis.status != DiagnosisStatus.SENT:
+    if diagnosis.status == DiagnosisStatus.CONVERTED:
         raise HTTPException(status_code=409, detail="La diagnosi è già stata lavorata dall'ufficio")
+    old_vehicle_id = diagnosis.vehicle_id
     write_diagnosis(db, auth, diagnosis, payload)
+    if diagnosis.status == DiagnosisStatus.REJECTED:
+        # Corrected and sent again: the office sees it as waiting.
+        diagnosis.status = DiagnosisStatus.SENT
+        diagnosis.review_note = None
+        diagnosis.reviewed_by = diagnosis.reviewed_at = None
+    drop_unused_vehicle(db, auth.tenant_id, old_vehicle_id, diagnosis)
+    record_audit(db, tenant_id=auth.tenant_id, user_id=auth.user_id, entity_type="diagnosis", entity_id=diagnosis.id,
+                 action="updated", new_value={"number": diagnosis.diagnosis_number, "plate": diagnosis.license_plate})
     db.commit()
     return diagnosis_dict(db, diagnosis)
 
