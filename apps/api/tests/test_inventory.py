@@ -90,3 +90,41 @@ def test_invalid_articles(client):
     created = item(c, quantity="0")
     assert c.post(f"/api/v1/inventory/items/{created['id']}/movements", json={"kind": "IN", "quantity": "0"}).status_code == 422
     assert Decimal(created["value"]) == 0
+
+
+def photo_b64():
+    import base64, io
+    from PIL import Image
+    out = io.BytesIO()
+    Image.new("RGB", (1200, 800), (200, 30, 30)).save(out, format="JPEG")
+    return base64.b64encode(out.getvalue()).decode()
+
+
+def test_barcode_lookup_tools_and_photo_reading(client, monkeypatch):
+    c, _, _ = client
+    from app.core.config import get_settings
+    from app.services import stock_photo
+    chiave = item(c, name="Chiave dinamometrica", category="ATTREZZO", code="1760/20", barcode="8014230 123457",
+                  serial_number="BT-2231", condition="OK", quantity="1", min_quantity="0")
+    assert chiave["barcode"] == "8014230123457" and chiave["serial_number"] == "BT-2231" and chiave["condition"] == "OK"
+    assert c.get("/api/v1/inventory/lookup?code=8014230123457").json()["id"] == chiave["id"]
+    assert c.get("/api/v1/inventory/lookup?code=1760/20").json()["id"] == chiave["id"]
+    assert c.get("/api/v1/inventory/lookup?code=999").status_code == 404
+    # The same barcode cannot be on two articles; a wrong condition is refused.
+    assert c.post("/api/v1/inventory/items", json={"area": "BODY", "name": "Altro", "barcode": "8014230123457"}).status_code == 409
+    assert c.post("/api/v1/inventory/items", json={"area": "BODY", "name": "Altro", "condition": "ROTTO"}).status_code == 422
+    assert c.put(f"/api/v1/inventory/items/{chiave['id']}", json={**chiave, "condition": "DA_RIPARARE"}).json()["condition"] == "DA_RIPARARE"
+
+    # Without the API key the photo is still kept, nothing is read.
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", None)
+    plain = c.post("/api/v1/inventory/read-photo", json={"image": photo_b64()}).json()
+    assert plain["values"] is None and plain["photo"].startswith("data:image/jpeg;base64,")
+    assert c.post("/api/v1/inventory/read-photo", json={"image": "x" * 200}).status_code == 422
+
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "test")
+    monkeypatch.setattr(stock_photo, "read_article", lambda jpeg: {"name": "Filtro aria", "brand": "Mann", "code": "C 25 114",
+                        "barcode": "4011558", "serial_number": None, "category": "RICAMBIO", "unit": "PZ"})
+    read = c.post("/api/v1/inventory/read-photo", json={"image": "data:image/jpeg;base64," + photo_b64()}).json()
+    assert read["values"]["code"] == "C 25 114" and read["photo"]
+    saved = c.post("/api/v1/inventory/items", json={"area": "MECHANICAL", **{k: v for k, v in read["values"].items() if v}, "photo": read["photo"]})
+    assert saved.status_code == 201 and saved.json()["photo"] == read["photo"]

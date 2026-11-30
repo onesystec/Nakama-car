@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { SectionShell } from "../../components/SectionShell";
 import { useLanguage } from "../../components/LanguageProvider";
 import { apiError, apiFetch, formatMoney, getAccessToken } from "../../lib/api";
@@ -11,8 +11,9 @@ type Kind = "IN" | "OUT" | "ADJUST";
 type Item = {
   id: string; area: Area; category: string; name: string; code?: string | null; brand?: string | null; unit: string;
   quantity: string; min_quantity: string; unit_cost: string; value: string; location?: string | null; supplier?: string | null;
-  notes?: string | null; low: boolean;
+  notes?: string | null; low: boolean; barcode?: string | null; serial_number?: string | null; condition?: string | null; photo?: string | null;
 };
+type Editing = { item: Item } | { draft: Partial<Item> } | null;
 type Movement = {
   id: string; item_id: string; item_name: string; item_code?: string | null; unit: string; area: Area; kind: Kind; quantity: string;
   unit_cost: string; value: string; date: string; case_number?: string | null; plate?: string | null; supplier?: string | null; note?: string | null;
@@ -29,6 +30,8 @@ const categoryLabel: Record<string, string> = {
   RICAMBIO: "Ricambio", MATERIALE: "Materiale", VERNICE: "Vernice", CONSUMABILE: "Consumabile",
   LUBRIFICANTE: "Olio e lubrificanti", ATTREZZO: "Attrezzo", ALTRO: "Altro",
 };
+const categoryTabs = [["", "Tutti"], ["RICAMBIO", "Ricambi"], ["MATERIALE", "Materiali"], ["VERNICE", "Vernici"], ["CONSUMABILE", "Consumabili"], ["LUBRIFICANTE", "Lubrificanti"], ["ATTREZZO", "Attrezzi"]] as const;
+const conditionLabel: Record<string, string> = { OK: "Funzionante", DA_RIPARARE: "Da riparare", FUORI_USO: "Fuori uso" };
 const units = ["PZ", "L", "KG", "M", "CF", "KIT"];
 const unitLabel: Record<string, string> = { PZ: "pz", L: "l", KG: "kg", M: "m", CF: "conf.", KIT: "kit" };
 const kindLabel: Record<Kind, string> = { IN: "Carico", OUT: "Scarico", ADJUST: "Rettifica" };
@@ -43,6 +46,29 @@ function formatDate(value: string) {
   const [year, month, day] = value.slice(0, 10).split("-");
   return `${day}/${month}/${year}`;
 }
+/** A phone photo -> JPEG data URL of at most `side` px (smaller upload, same reading). */
+async function photoData(file: File, side = 1600): Promise<string> {
+  const url = URL.createObjectURL(file);
+  try {
+    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const img = new Image(); img.onload = () => resolve(img); img.onerror = reject; img.src = url;
+    });
+    const scale = Math.min(1, side / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(image.naturalWidth * scale); canvas.height = Math.round(image.naturalHeight * scale);
+    canvas.getContext("2d")?.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", 0.88);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+type PhotoReading = { values: Partial<Record<"name" | "brand" | "code" | "barcode" | "serial_number" | "category" | "unit", string | null>> | null; photo: string; message?: string | null };
+async function readPhoto(file: File): Promise<PhotoReading> {
+  const response = await apiFetch("/inventory/read-photo", { method: "POST", body: JSON.stringify({ image: await photoData(file) }) });
+  if (!response.ok) throw new Error(await apiError(response, "Impossibile leggere la foto."));
+  return response.json();
+}
+
 function monthStart() {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
@@ -59,8 +85,9 @@ export default function MagazzinoPage() {
   const [category, setCategory] = useState("");
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
-  const [editing, setEditing] = useState<Item | "new" | null>(null);
+  const [editing, setEditing] = useState<Editing>(null);
   const [moving, setMoving] = useState<{ item: Item; kind: Kind } | null>(null);
+  const [scanning, setScanning] = useState(false);
 
   async function load() {
     setBusy(true);
@@ -80,7 +107,7 @@ export default function MagazzinoPage() {
   }
 
   useEffect(() => {
-    const close = (event: KeyboardEvent) => { if (event.key === "Escape") { setMoving(null); setEditing(null); } };
+    const close = (event: KeyboardEvent) => { if (event.key === "Escape") { setMoving(null); setEditing(null); setScanning(false); } };
     document.addEventListener("keydown", close);
     return () => document.removeEventListener("keydown", close);
   }, []);
@@ -95,6 +122,18 @@ export default function MagazzinoPage() {
     const response = await apiFetch(`/inventory/movements/${movement.id}`, { method: "DELETE" });
     if (!response.ok) { setError(await apiError(response, "Impossibile annullare il movimento.")); return; }
     await load();
+  }
+
+  // What the camera read: the article if we have it, otherwise a new one with that code.
+  async function found(code: string, reading?: PhotoReading) {
+    setScanning(false);
+    const response = code ? await apiFetch(`/inventory/lookup?code=${encodeURIComponent(code)}`) : null;
+    if (response?.ok) { setEditing({ item: await response.json() }); return; }
+    const values = reading?.values || {};
+    const draft: Partial<Item> = { photo: reading?.photo };
+    for (const [key, value] of Object.entries(values)) if (value) (draft as Record<string, string>)[key] = value;
+    if (code && !draft.barcode && code !== draft.code) draft.barcode = code;
+    setEditing({ draft });
   }
 
   const fixedArea = data?.area || null;
@@ -117,9 +156,10 @@ export default function MagazzinoPage() {
 
   const itemRow = (row: Item) => (
     <div className={`data-table stock-items${row.low ? " is-low" : ""}`} key={row.id}>
-      <span className="c-main">
-        <strong>{row.name}</strong>
-        <small>{[row.code, row.brand, t(categoryLabel[row.category] || row.category)].filter(Boolean).join(" · ")}{row.location && <i className="mobile-only"> · {row.location}</i>}</small>
+      <span className="c-main stock-name">
+        {row.photo ? <img src={row.photo} alt="" className="stock-thumb" /> : <i className="stock-thumb empty" aria-hidden="true" />}
+        <span><strong>{row.name}{row.condition && row.condition !== "OK" && <em className={`cond-pill cond-${row.condition.toLowerCase()}`}>{t(conditionLabel[row.condition])}</em>}</strong>
+        <small>{[row.code, row.brand, t(categoryLabel[row.category] || row.category)].filter(Boolean).join(" · ")}{row.location && <i className="mobile-only"> · {row.location}</i>}</small></span>
       </span>
       <span className="c-x">{row.location || "—"}</span>
       <span className="c-area"><em className={`area-pill area-${row.area.toLowerCase()}`}>{t(areaLabel[row.area])}</em></span>
@@ -131,14 +171,17 @@ export default function MagazzinoPage() {
       <span className="c-sub stock-actions">
         <button type="button" className="stock-in" onClick={() => setMoving({ item: row, kind: "IN" })} title={t("Carico")}>+ {t("Carico")}</button>
         <button type="button" className="stock-out" disabled={n(row.quantity) <= 0} onClick={() => setMoving({ item: row, kind: "OUT" })} title={t("Scarico")}>− {t("Scarico")}</button>
-        <button type="button" className="stock-more" onClick={() => setEditing(row)} title={t("Scheda articolo")} aria-label={t("Scheda articolo")}>⋯</button>
+        <button type="button" className="stock-more" onClick={() => setEditing({ item: row })} title={t("Scheda articolo")} aria-label={t("Scheda articolo")}>⋯</button>
       </span>
     </div>
   );
 
   return (
     <SectionShell title={t("Magazzino")} eyebrow={t("OFFICINA")}
-      actions={signedIn && data ? <button type="button" className="primary" onClick={() => setEditing("new")}>+ {t("Nuovo articolo")}</button> : undefined}>
+      actions={signedIn && data ? <>
+        <button type="button" className="secondary stock-scan-button" onClick={() => setScanning(true)}>▣ {t("Scansiona")}</button>
+        <button type="button" className="primary" onClick={() => setEditing({ draft: {} })}>+ {t("Nuovo articolo")}</button>
+      </> : undefined}>
       {!signedIn ? (
         <div className="empty-state">{t("Accedi per vedere il magazzino.")} <a href="/login">{t("Accedi")}</a></div>
       ) : (
@@ -159,9 +202,9 @@ export default function MagazzinoPage() {
 
           <section className="kpi-grid nakama-kpis costs-kpis" aria-busy={busy}>
             <button type="button" className="kpi-card" onClick={() => setTab("items")}><span>{t("Articoli in magazzino")}</span><strong>{total("items")}</strong><small>{shown.map((code) => `${t(areaLabel[code])} ${data?.totals[code]?.items ?? 0}`).join(" · ")}</small></button>
-            <button type="button" className="kpi-card" onClick={() => setTab("items")}><span>{t("Valore del magazzino")}</span><strong>{formatMoney(total("value"))}</strong><small>{t("Giacenza × costo medio d'acquisto")}</small></button>
+            <button type="button" className="kpi-card" onClick={() => setTab("items")}><span>{t("Valore del magazzino")}</span><strong>{formatMoney(total("value"))}</strong><small>{shown.map((code) => `${t(areaLabel[code])} ${formatMoney(data?.totals[code]?.value)}`).join(" · ")}</small></button>
             <button type="button" className="kpi-card" onClick={() => setTab("movements")}><span>{t("Usato questo mese")}</span><strong>{formatMoney(usedValue)}</strong><small>{thisMonth.length} {t("scarichi")}</small></button>
-            <button type="button" className={`kpi-card${total("low") > 0 ? " stock-alert" : ""}`} onClick={() => setTab("reorder")}><span>{t("Da riordinare")}</span><strong>{total("low")}</strong><small>{t("Sotto la scorta minima o esauriti")}</small></button>
+            <button type="button" className={`kpi-card${total("low") > 0 ? " stock-alert" : ""}`} onClick={() => setTab("reorder")}><span>{t("Da riordinare")}</span><strong>{total("low")}</strong></button>
           </section>
 
           <div className="audit-tabs costs-tabs" role="tablist">
@@ -170,30 +213,26 @@ export default function MagazzinoPage() {
 
           <div className="costs-search stock-filters">
             <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t(tab === "movements" ? "Cerca articolo, targa o pratica" : "Cerca articolo, codice, marca o scaffale")} aria-label={t("Cerca")} />
-            {tab !== "movements" && (
-              <select value={category} onChange={(e) => setCategory(e.target.value)} aria-label={t("Categoria")}>
-                <option value="">{t("Tutte le categorie")}</option>
-                {categories.map((code) => <option key={code} value={code}>{t(categoryLabel[code])}</option>)}
-              </select>
-            )}
           </div>
+          {tab !== "movements" && (
+            <div className="stock-chips" role="tablist" aria-label={t("Categoria")}>
+              {categoryTabs.map(([code, label]) => <button key={code || "all"} type="button" role="tab" aria-selected={category === code} className={category === code ? "active" : ""} onClick={() => setCategory(code)}>{t(label)}</button>)}
+            </div>
+          )}
 
           {busy && !data ? <div className="panel"><div className="empty-state">{t("Caricamento…")}</div></div> : data && (
             <>
               {(tab === "items" || tab === "reorder") && (
                 <div className="panel list-panel">
                   <div className="panel-head">
-                    <div>
-                      <h2>{t(tab === "items" ? "Articoli" : "Da riordinare")}</h2>
-                      <p>{t(tab === "items" ? "Ricambi, materiali, vernici e attrezzi: quanto c'è e dove si trova." : "Articoli arrivati alla scorta minima: da ordinare al fornitore.")}</p>
-                    </div>
+                    <div><h2>{t(tab === "items" ? "Articoli" : "Da riordinare")}</h2></div>
                     <strong>{formatMoney((tab === "items" ? items : reorder).reduce((sum, row) => sum + n(row.value), 0))}</strong>
                   </div>
                   <div className="data-table stock-items head"><span>{t("Articolo")}</span><span>{t("Scaffale")}</span><span>{t("Reparto")}</span><span>{t("Giacenza")}</span><span>{t("Costo unit.")}</span><span>{t("Azioni")}</span></div>
                   {(tab === "items" ? items : reorder).length === 0 ? (
                     <div className="empty-state">
                       {tab === "reorder" ? t("Nessun articolo da riordinare.") : data.items.length === 0
-                        ? <>{t("Il magazzino è vuoto.")} <button type="button" className="link-button" onClick={() => setEditing("new")}>{t("Aggiungi il primo articolo")}</button></>
+                        ? <>{t("Il magazzino è vuoto.")} <button type="button" className="link-button" onClick={() => setEditing({ draft: {} })}>{t("Aggiungi il primo articolo")}</button></>
                         : t("Nessun articolo trovato.")}
                     </div>
                   ) : (tab === "items" ? items : reorder).map(itemRow)}
@@ -202,7 +241,7 @@ export default function MagazzinoPage() {
 
               {tab === "movements" && (
                 <div className="panel list-panel">
-                  <div className="panel-head"><div><h2>{t("Movimenti")}</h2><p>{t("Ogni carico, scarico e rettifica, con la pratica a cui è andato il materiale.")}</p></div></div>
+                  <div className="panel-head"><div><h2>{t("Movimenti")}</h2></div></div>
                   <div className="data-table stock-moves head"><span>{t("Data")}</span><span>{t("Articolo")}</span><span>{t("Tipo")}</span><span>{t("Quantità")}</span><span>{t("Pratica / targa")}</span><span>{t("Valore")}</span></div>
                   {moves.length === 0 ? <div className="empty-state">{t("Nessun movimento.")}</div> : moves.map((row) => (
                     <div className="data-table stock-moves" key={row.id}>
@@ -220,11 +259,13 @@ export default function MagazzinoPage() {
           )}
 
           {editing && (
-            <ItemForm item={editing === "new" ? null : editing} fixedArea={fixedArea} defaultArea={area || "MECHANICAL"} canManage={canManage}
-              movements={editing === "new" ? [] : movements.filter((row) => row.item_id === editing.id)}
-              onMove={(kind) => { if (editing !== "new") { setMoving({ item: editing, kind }); setEditing(null); } }}
+            <ItemForm key={"item" in editing ? editing.item.id : "new"} item={"item" in editing ? editing.item : null} draft={"draft" in editing ? editing.draft : {}}
+              fixedArea={fixedArea} defaultArea={area || "MECHANICAL"} defaultCategory={category} canManage={canManage}
+              movements={"item" in editing ? movements.filter((row) => row.item_id === editing.item.id) : []}
+              onMove={(kind) => { if ("item" in editing) { setMoving({ item: editing.item, kind }); setEditing(null); } }}
               onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void load(); }} />
           )}
+          {scanning && <Scanner onCode={(code) => void found(code)} onPhoto={(reading) => void found(reading.values?.barcode || reading.values?.code || "", reading)} onClose={() => setScanning(false)} />}
           {moving && <MovementForm item={moving.item} kind={moving.kind} onClose={() => setMoving(null)} onSaved={() => { setMoving(null); void load(); }} />}
         </div>
       )}
@@ -232,24 +273,56 @@ export default function MagazzinoPage() {
   );
 }
 
-function ItemForm({ item, fixedArea, defaultArea, canManage, movements, onMove, onClose, onSaved }: {
-  item: Item | null; fixedArea: Area | null; defaultArea: Area; canManage: boolean; movements: Movement[];
+function ItemForm({ item, draft, fixedArea, defaultArea, defaultCategory, canManage, movements, onMove, onClose, onSaved }: {
+  item: Item | null; draft: Partial<Item>; fixedArea: Area | null; defaultArea: Area; defaultCategory: string; canManage: boolean; movements: Movement[];
   onMove: (kind: Kind) => void; onClose: () => void; onSaved: () => void;
 }) {
   const { t } = useLanguage();
+  const start = item || draft;
   const [form, setForm] = useState({
-    area: item?.area || fixedArea || defaultArea, category: item?.category || "RICAMBIO", name: item?.name || "", code: item?.code || "",
-    brand: item?.brand || "", unit: item?.unit || "PZ", quantity: "", min_quantity: item ? String(n(item.min_quantity)).replace(".", ",") : "",
-    unit_cost: item ? String(n(item.unit_cost)).replace(".", ",") : "", location: item?.location || "", supplier: item?.supplier || "", notes: item?.notes || "",
+    area: start.area || fixedArea || defaultArea, category: start.category || defaultCategory || "RICAMBIO", name: start.name || "", code: start.code || "",
+    barcode: start.barcode || "", serial_number: start.serial_number || "", condition: start.condition || "",
+    brand: start.brand || "", unit: start.unit || "PZ", quantity: "", min_quantity: item ? String(n(item.min_quantity)).replace(".", ",") : "",
+    unit_cost: item ? String(n(item.unit_cost)).replace(".", ",") : "", location: start.location || "", supplier: start.supplier || "", notes: start.notes || "",
   });
+  const [photo, setPhoto] = useState(start.photo || "");
+  const [read, setRead] = useState<string[]>(() => draft ? Object.keys(draft).filter((key) => key !== "photo") : []);
+  const [reading, setReading] = useState(false);
+  const [scanning, setScanning] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [saving, setSaving] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  async function takePhoto(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setReading(true); setError(""); setNotice("");
+    try {
+      const result = await readPhoto(file);
+      setPhoto(result.photo);
+      if (result.message) setNotice(result.message);
+      const filled: string[] = [];
+      const next = { ...form };
+      for (const [key, value] of Object.entries(result.values || {})) {
+        if (value && key in next && !(next as Record<string, string>)[key]) { (next as Record<string, string>)[key] = value; filled.push(key); }
+        else if (value && (key === "category" || key === "unit") && !item) { (next as Record<string, string>)[key] = value; filled.push(key); }
+      }
+      setForm(next); setRead(filled);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Impossibile leggere la foto.");
+    } finally {
+      setReading(false);
+    }
+  }
+  const mark = (key: string) => read.includes(key) ? "stock-read" : undefined;
   const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value });
 
   async function save(event: FormEvent) {
     event.preventDefault();
     setSaving(true);
-    const body = { ...form, quantity: decimal(form.quantity), min_quantity: decimal(form.min_quantity), unit_cost: decimal(form.unit_cost) };
+    const body = { ...form, photo: photo || null, condition: form.category === "ATTREZZO" ? form.condition || null : null, quantity: decimal(form.quantity), min_quantity: decimal(form.min_quantity), unit_cost: decimal(form.unit_cost) };
     const response = await apiFetch(item ? `/inventory/items/${item.id}` : "/inventory/items", { method: item ? "PUT" : "POST", body: JSON.stringify(body) });
     setSaving(false);
     if (!response.ok) { setError(await apiError(response, "Impossibile salvare l'articolo.")); return; }
@@ -266,7 +339,7 @@ function ItemForm({ item, fixedArea, defaultArea, canManage, movements, onMove, 
     <div className="modal-backdrop" onClick={onClose}>
       <section className="panel stock-dialog" role="dialog" aria-modal="true" aria-label={t(item ? "Scheda articolo" : "Nuovo articolo")} onClick={(e) => e.stopPropagation()}>
         <header className="stock-dialog-head">
-          <div><h2>{item ? item.name : t("Nuovo articolo")}</h2>{item && <p>{t("In magazzino")}: <strong>{qty(item.quantity, item.unit)}</strong> · {t("Valore")} {formatMoney(item.value)}</p>}</div>
+          <div><h2>{item ? item.name : form.name || t("Nuovo articolo")}</h2>{item && <p>{t("In magazzino")}: <strong>{qty(item.quantity, item.unit)}</strong> · {t("Valore")} {formatMoney(item.value)}</p>}</div>
           <button type="button" className="secondary" onClick={onClose}>{t("Chiudi")}</button>
         </header>
         {item && (
@@ -276,24 +349,39 @@ function ItemForm({ item, fixedArea, defaultArea, canManage, movements, onMove, 
             <button type="button" className="secondary" onClick={() => onMove("ADJUST")}>{t("Conta / rettifica")}</button>
           </div>
         )}
+        <div className="stock-photo">
+          {photo ? <img src={photo} alt={form.name} /> : <i aria-hidden="true">▣</i>}
+          <div>
+            <button type="button" className="primary" disabled={reading} onClick={() => fileRef.current?.click()}>{reading ? t("Lettura…") : `◉ ${t("Foto etichetta")}`}</button>
+            <button type="button" className="secondary" onClick={() => setScanning(true)}>▣ {t("Scansiona codice")}</button>
+            {photo && <button type="button" className="ghost" onClick={() => setPhoto("")}>{t("Togli foto")}</button>}
+            <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => void takePhoto(e)} />
+          </div>
+        </div>
+        {notice && <p className="hint" role="status">{t(notice)}</p>}
+        {scanning && <Scanner onCode={(code) => { setScanning(false); setForm({ ...form, barcode: code }); setRead(["barcode"]); }} onClose={() => setScanning(false)} />}
         <form className="record-form stock-form" onSubmit={save}>
-          <label className="wide">{t("Nome articolo")}<input required value={form.name} onChange={set("name")} placeholder={t("Es. Filtro olio, Trasparente 2K, Disco abrasivo P400")} /></label>
+          <label className="wide">{t("Nome articolo")}<input required className={mark("name")} value={form.name} onChange={set("name")} /></label>
           <label>{t("Reparto")}
             <select value={form.area} onChange={set("area")} disabled={Boolean(fixedArea)}>
               <option value="MECHANICAL">{t("Meccanica")}</option><option value="BODY">{t("Carrozzeria")}</option>
             </select>
           </label>
-          <label>{t("Categoria")}<select value={form.category} onChange={set("category")}>{categories.map((code) => <option key={code} value={code}>{t(categoryLabel[code])}</option>)}</select></label>
-          <label>{t("Codice / OEM")}<input value={form.code} onChange={set("code")} placeholder={t("Facoltativo")} /></label>
-          <label>{t("Marca")}<input value={form.brand} onChange={set("brand")} placeholder={t("Facoltativo")} /></label>
+          <label>{t("Categoria")}<select className={mark("category")} value={form.category} onChange={set("category")}>{categories.map((code) => <option key={code} value={code}>{t(categoryLabel[code])}</option>)}</select></label>
+          <label>{t("Codice / OEM")}<input className={mark("code")} value={form.code} onChange={set("code")} /></label>
+          <label>{t("Codice a barre")}<input className={mark("barcode")} value={form.barcode} onChange={set("barcode")} inputMode="numeric" /></label>
+          <label>{t("Marca")}<input className={mark("brand")} value={form.brand} onChange={set("brand")} /></label>
+          {form.category === "ATTREZZO" && <>
+            <label>{t("N. di serie")}<input className={mark("serial_number")} value={form.serial_number} onChange={set("serial_number")} /></label>
+            <label>{t("Stato")}<select value={form.condition || "OK"} onChange={set("condition")}>{Object.entries(conditionLabel).map(([code, label]) => <option key={code} value={code}>{t(label)}</option>)}</select></label>
+          </>}
           {!item && <label>{t("Quantità presente")}<input inputMode="decimal" value={form.quantity} onChange={set("quantity")} placeholder="0" /></label>}
-          <label>{t("Unità")}<select value={form.unit} onChange={set("unit")}>{units.map((code) => <option key={code} value={code}>{unitLabel[code]}</option>)}</select></label>
+          <label>{t("Unità")}<select className={mark("unit")} value={form.unit} onChange={set("unit")}>{units.map((code) => <option key={code} value={code}>{unitLabel[code]}</option>)}</select></label>
           <label>{t("Scorta minima")}<input inputMode="decimal" value={form.min_quantity} onChange={set("min_quantity")} placeholder="0" /></label>
           <label>{t("Costo unitario (€)")}<input inputMode="decimal" value={form.unit_cost} onChange={set("unit_cost")} placeholder="0,00" /></label>
-          <label>{t("Scaffale / posizione")}<input value={form.location} onChange={set("location")} placeholder={t("Es. Scaffale A2")} /></label>
-          <label>{t("Fornitore")}<input value={form.supplier} onChange={set("supplier")} placeholder={t("Facoltativo")} /></label>
-          <label className="wide">{t("Note")}<input value={form.notes} onChange={set("notes")} placeholder={t("Facoltativo")} /></label>
-          {item && <p className="hint wide">{t("La quantità cambia solo con Carico, Scarico o Conta, così lo storico spiega sempre la giacenza.")}</p>}
+          <label>{t("Scaffale / posizione")}<input value={form.location} onChange={set("location")} /></label>
+          <label>{t("Fornitore")}<input value={form.supplier} onChange={set("supplier")} /></label>
+          <label className="wide">{t("Note")}<input value={form.notes} onChange={set("notes")} /></label>
           {error && <p className="record-error wide" role="alert">{t(error)}</p>}
           <div className="record-form-actions">
             <button className="primary" disabled={saving}>{t(item ? "Salva modifiche" : "Aggiungi al magazzino")}</button>
@@ -376,7 +464,7 @@ function MovementForm({ item, kind: initialKind, onClose, onSaved }: { item: Ite
           <label>{t("Data")}<input type="date" required value={form.date} onChange={set("date")} /></label>
           {kind === "IN" && <>
             <label>{t("Costo unitario (€)")}<input inputMode="decimal" value={form.unit_cost} onChange={set("unit_cost")} placeholder="0,00" /></label>
-            <label>{t("Fornitore")}<input value={form.supplier} onChange={set("supplier")} placeholder={t("Facoltativo")} /></label>
+            <label>{t("Fornitore")}<input value={form.supplier} onChange={set("supplier")} /></label>
           </>}
           {kind === "OUT" && (
             <div className="wide stock-case">
@@ -391,7 +479,7 @@ function MovementForm({ item, kind: initialKind, onClose, onSaved }: { item: Ite
               </div>
             </div>
           )}
-          <label className="wide">{t("Nota")}<input value={form.note} onChange={set("note")} placeholder={t(kind === "ADJUST" ? "Es. Inventario di fine mese" : kind === "IN" ? "Es. DDT n. 1234" : "Facoltativo")} /></label>
+          <label className="wide">{t("Nota")}<input value={form.note} onChange={set("note")} /></label>
           {form.quantity && <p className={`hint wide stock-after${after < 0 ? " negative" : ""}`}>{t("Dopo questo movimento")}: <strong>{qty(after, item.unit)}</strong></p>}
           {error && <p className="record-error wide" role="alert">{t(error)}</p>}
           <div className="record-form-actions">
@@ -399,6 +487,84 @@ function MovementForm({ item, kind: initialKind, onClose, onSaved }: { item: Ite
             <button type="button" className="secondary" onClick={onClose}>{t("Annulla")}</button>
           </div>
         </form>
+      </section>
+    </div>
+  );
+}
+
+/** Camera scanner for barcodes and QR codes: the browser's own detector where there is one
+ *  (Android, Chrome), ZXing otherwise (iPhone, Mac). A photo or typing the code also work. */
+function Scanner({ onCode, onPhoto, onClose }: { onCode: (code: string) => void; onPhoto?: (reading: PhotoReading) => void; onClose: () => void }) {
+  const { t } = useLanguage();
+  const video = useRef<HTMLVideoElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [manual, setManual] = useState("");
+  const [error, setError] = useState("");
+  const [reading, setReading] = useState(false);
+  const done = useRef(false);
+
+  useEffect(() => {
+    let stop = () => {};
+    const hit = (text: string) => { if (!done.current && text.trim()) { done.current = true; stop(); onCode(text.trim()); } };
+    (async () => {
+      try {
+        const Detector = (window as unknown as { BarcodeDetector?: new () => { detect: (v: HTMLVideoElement) => Promise<{ rawValue: string }[]> } }).BarcodeDetector;
+        if (Detector) {
+          const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+          const detector = new Detector();
+          let timer = 0;
+          stop = () => { window.clearInterval(timer); stream.getTracks().forEach((track) => track.stop()); };
+          if (!video.current) return stop();
+          video.current.srcObject = stream;
+          await video.current.play();
+          timer = window.setInterval(async () => {
+            if (!video.current) return;
+            const codes = await detector.detect(video.current).catch(() => []);
+            if (codes[0]) hit(codes[0].rawValue);
+          }, 250);
+        } else {
+          const { BrowserMultiFormatReader } = await import("@zxing/browser");
+          if (!video.current) return;
+          const controls = await new BrowserMultiFormatReader().decodeFromConstraints({ video: { facingMode: "environment" } }, video.current, (result) => { if (result) hit(result.getText()); });
+          stop = () => controls.stop();
+        }
+      } catch {
+        setError("Fotocamera non disponibile: usa una foto o scrivi il codice.");
+      }
+    })();
+    return () => stop();
+  }, []);
+
+  async function photo(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || !onPhoto) return;
+    setReading(true); setError("");
+    try {
+      const result = await readPhoto(file);
+      done.current = true;
+      onPhoto(result);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Impossibile leggere la foto.");
+    } finally {
+      setReading(false);
+    }
+  }
+
+  return (
+    <div className="modal-backdrop stock-scanner-backdrop" onClick={onClose}>
+      <section className="panel stock-dialog small stock-scanner" role="dialog" aria-modal="true" aria-label={t("Scansiona")} onClick={(e) => e.stopPropagation()}>
+        <header className="stock-dialog-head"><div><h2>{t("Scansiona")}</h2></div><button type="button" className="secondary" onClick={onClose}>{t("Chiudi")}</button></header>
+        <div className="stock-camera"><video ref={video} muted playsInline /><i aria-hidden="true" /></div>
+        {error && <p className="record-error" role="alert">{t(error)}</p>}
+        <form className="stock-manual" onSubmit={(e) => { e.preventDefault(); if (manual.trim()) { done.current = true; onCode(manual.trim()); } }}>
+          <input value={manual} onChange={(e) => setManual(e.target.value)} placeholder={t("Codice")} aria-label={t("Codice")} />
+          <button className="primary" disabled={!manual.trim()}>{t("Cerca")}</button>
+        </form>
+        {onPhoto && <>
+          <button type="button" className="secondary" disabled={reading} onClick={() => fileRef.current?.click()}>{reading ? t("Lettura…") : `◉ ${t("Leggi da foto")}`}</button>
+          <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => void photo(e)} />
+        </>}
       </section>
     </div>
   );

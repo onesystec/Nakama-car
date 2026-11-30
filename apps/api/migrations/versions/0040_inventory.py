@@ -21,6 +21,7 @@ def upgrade() -> None:
         sa.Column("category", sa.String(20), nullable=False, server_default="RICAMBIO"),
         sa.Column("name", sa.String(200), nullable=False),
         sa.Column("code", sa.String(80)),
+        sa.Column("barcode", sa.String(120)),
         sa.Column("brand", sa.String(80)),
         sa.Column("unit", sa.String(8), nullable=False, server_default="PZ"),
         sa.Column("quantity", sa.Numeric(12, 2), nullable=False, server_default="0"),
@@ -29,10 +30,14 @@ def upgrade() -> None:
         sa.Column("location", sa.String(80)),
         sa.Column("supplier", sa.String(160)),
         sa.Column("notes", sa.Text()),
+        sa.Column("serial_number", sa.String(80)),
+        sa.Column("condition", sa.String(12)),
+        sa.Column("photo", sa.Text()),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         sa.PrimaryKeyConstraint("id"),
     )
+    op.create_index("ix_inventory_items_barcode", "inventory_items", ["barcode"])
     op.create_index("ix_inventory_items_tenant_id", "inventory_items", ["tenant_id"])
     op.create_index("ix_inventory_items_area", "inventory_items", ["area"])
     op.create_table(
@@ -64,6 +69,7 @@ def downgrade() -> None:
     for name in ("repair_case_id", "movement_date", "item_id", "tenant_id"):
         op.drop_index(f"ix_inventory_movements_{name}", table_name="inventory_movements")
     op.drop_table("inventory_movements")
+    op.drop_index("ix_inventory_items_barcode", table_name="inventory_items")
     op.drop_index("ix_inventory_items_area", table_name="inventory_items")
     op.drop_index("ix_inventory_items_tenant_id", table_name="inventory_items")
     op.drop_table("inventory_items")

@@ -2651,3 +2651,30 @@ a.status-chip { text-decoration: none; }
   .stock-filters input { flex: 1 1 100%; width: 100%; margin-bottom: 0; }
 }
 .stock-page .costs-kpis .kpi-card span { white-space: normal; padding-right: 36px; }
+/* Magazzino: photos, barcode scanner, tools. */
+.stock-name { display: flex !important; align-items: center; gap: 10px; }
+.stock-name > span { min-width: 0; }
+.stock-thumb { width: 40px; height: 40px; flex: none; border-radius: 8px; object-fit: cover; border: 1px solid var(--line); background: #f3f6f9; }
+.stock-thumb.empty { display: block; }
+.cond-pill { font-style: normal; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px; margin-left: 8px; vertical-align: 1px; }
+.cond-pill.cond-da_riparare { background: #fff4e0; color: #a2530c; }
+.cond-pill.cond-fuori_uso { background: #fff0f2; color: #b42338; }
+.stock-chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 12px; }
+.stock-chips button { flex: none; border: 1px solid var(--line); background: var(--panel, white); color: var(--muted); border-radius: 999px; padding: 6px 13px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.stock-chips button.active { background: var(--nakama-navy); border-color: var(--nakama-navy); color: white; }
+.stock-photo { display: flex; gap: 14px; align-items: center; }
+.stock-photo > img, .stock-photo > i { width: 96px; height: 96px; flex: none; border-radius: 12px; object-fit: cover; border: 1px solid var(--line); background: #f3f6f9; display: grid; place-items: center; font-style: normal; font-size: 30px; color: #b5c2cf; }
+.stock-photo > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.stock-form input.stock-read, .stock-form select.stock-read { border-color: #1fa463; background: #f0fbf5; }
+.stock-camera { position: relative; border-radius: 12px; overflow: hidden; background: #0b1622; aspect-ratio: 4 / 3; }
+.stock-camera video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.stock-camera i { position: absolute; left: 12%; right: 12%; top: 38%; bottom: 38%; border: 3px solid rgba(255,255,255,.85); border-radius: 10px; box-shadow: 0 0 0 999px rgba(0,0,0,.25); }
+.stock-manual { display: flex; gap: 8px; }
+.stock-manual input { flex: 1; border: 1px solid var(--line); border-radius: 8px; padding: 10px; font: inherit; background: var(--panel, white); color: inherit; }
+.stock-scanner-backdrop { z-index: 260; }
+[data-theme="dark"] .stock-form :is(input, select).stock-read { background: #12321f; border-color: #1f5c39; }
+[data-theme="dark"] .stock-chips button.active { background: #e7eef7; color: #0b2a4a; }
+@media (max-width: 900px) {
+  .stock-photo > img, .stock-photo > i { width: 76px; height: 76px; }
+  .costs-page .data-table.stock-items > .c-main.stock-name small { display: block; margin: 2px 0 0; }
+}

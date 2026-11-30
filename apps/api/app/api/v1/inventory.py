@@ -3,6 +3,8 @@
 The quantity of an article only changes through movements, so the history always explains it.
 Workshop staff see and move the stock of their own area; the office sees both and manages articles.
 """
+import base64
+import binascii
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Literal
@@ -10,15 +12,19 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db.deps import get_db
 from app.models.garage import RepairCase, RepairCaseStatus, Vehicle
 from app.models.inventory import InventoryItem, InventoryMovement
+from app.api.v1.vehicles import month_start
 from app.security.context import AuthContext, require_any_permission
-from app.services import staff
+from app.core.config import get_settings
+from app.models.identity import AuditLog
+from app.services import staff, stock_photo
 from app.services.audit import record_audit
+from app.services.libretto import LibrettoError, is_configured, prepare_image
 from app.services.pricing import money
 
 router = APIRouter(tags=["inventory"])
@@ -26,6 +32,8 @@ router = APIRouter(tags=["inventory"])
 Area = Literal["MECHANICAL", "BODY"]
 CATEGORIES = ("RICAMBIO", "MATERIALE", "VERNICE", "CONSUMABILE", "LUBRIFICANTE", "ATTREZZO", "ALTRO")
 UNITS = ("PZ", "L", "KG", "M", "CF", "KIT")
+CONDITIONS = ("OK", "DA_RIPARARE", "FUORI_USO")
+MAX_PHOTO = 200_000  # a thumbnail data URL
 OFFICE = ("invoice.create", "estimate.create")
 CAN_USE = require_any_permission("work_order.read", *OFFICE)
 CLOSED = {RepairCaseStatus.DELIVERED, RepairCaseStatus.INVOICED}
@@ -58,6 +66,10 @@ class ItemIn(BaseModel):
     category: str = "RICAMBIO"
     name: str = Field(min_length=1, max_length=200)
     code: str | None = Field(default=None, max_length=80)
+    barcode: str | None = Field(default=None, max_length=120)
+    serial_number: str | None = Field(default=None, max_length=80)
+    condition: str | None = None
+    photo: str | None = Field(default=None, max_length=MAX_PHOTO)
     brand: str | None = Field(default=None, max_length=80)
     unit: str = "PZ"
     min_quantity: Decimal = Field(default=ZERO, ge=0, max_digits=12, decimal_places=2)
@@ -75,10 +87,22 @@ class ItemIn(BaseModel):
             raise ValueError("Scrivi il nome dell'articolo")
         return value.strip()
 
-    @field_validator("code", "brand", "location", "supplier", "notes")
+    @field_validator("code", "brand", "location", "supplier", "notes", "serial_number", "condition")
     @classmethod
     def optional_text(cls, value: str | None):
         return _clean(value)
+
+    @field_validator("barcode")
+    @classmethod
+    def compact_barcode(cls, value: str | None):
+        return "".join((value or "").split()) or None
+
+    @field_validator("photo")
+    @classmethod
+    def jpeg_photo(cls, value: str | None):
+        if value and not value.startswith(("data:image/jpeg;base64,", "data:image/png;base64,", "data:image/webp;base64,")):
+            raise ValueError("Foto non valida")
+        return value or None
 
     @field_validator("category")
     @classmethod
@@ -93,6 +117,10 @@ class ItemIn(BaseModel):
         if value not in UNITS:
             raise ValueError("Unità non valida")
         return value
+
+
+class PhotoIn(BaseModel):
+    image: str = Field(min_length=100, max_length=14_000_000)  # base64, with or without data: prefix
 
 
 class MovementIn(BaseModel):
@@ -119,9 +147,14 @@ def _item_out(item: InventoryItem) -> dict:
         "brand": item.brand, "unit": item.unit, "quantity": _num(quantity), "min_quantity": _num(minimum),
         "unit_cost": str(money(Decimal(item.unit_cost or 0))), "value": str(money(max(quantity, ZERO) * Decimal(item.unit_cost or 0))),
         "location": item.location, "supplier": item.supplier, "notes": item.notes,
+        "barcode": item.barcode, "serial_number": item.serial_number, "condition": item.condition, "photo": item.photo,
         "low": quantity <= minimum and (minimum > 0 or quantity <= 0),
         "updated_at": item.updated_at.isoformat() if item.updated_at else None,
     }
+
+
+def _audit(item: InventoryItem) -> dict:
+    return {key: value for key, value in _item_out(item).items() if key != "photo"}
 
 
 def _movement_out(movement: InventoryMovement, item: InventoryItem) -> dict:
@@ -144,6 +177,18 @@ def _own_item(db: Session, auth: AuthContext, item_id: UUID) -> InventoryItem:
     if area and item.area != area:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Questo articolo è dell'altro reparto.")
     return item
+
+
+def _check_item(db: Session, auth: AuthContext, payload: "ItemIn", item_id: UUID | None = None) -> None:
+    if payload.condition and payload.condition not in CONDITIONS:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Stato non valido.")
+    if payload.barcode:
+        query = select(InventoryItem).where(InventoryItem.tenant_id == auth.tenant_id, InventoryItem.barcode == payload.barcode)
+        if item_id:
+            query = query.where(InventoryItem.id != item_id)
+        other = db.scalar(query)
+        if other is not None:
+            raise HTTPException(status.HTTP_409_CONFLICT, f"Codice a barre già usato da «{other.name}».")
 
 
 def _require_office(auth: AuthContext) -> None:
@@ -174,6 +219,7 @@ def create_item(payload: ItemIn, db: Session = Depends(get_db), auth: AuthContex
     area = _scope(db, auth)
     if area and payload.area != area:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Puoi aggiungere solo articoli del tuo reparto.")
+    _check_item(db, auth, payload)
     data = payload.model_dump(exclude={"quantity"})
     item = InventoryItem(tenant_id=auth.tenant_id, quantity=ZERO, **data)
     db.add(item)
@@ -185,7 +231,7 @@ def create_item(payload: ItemIn, db: Session = Depends(get_db), auth: AuthContex
             movement_date=date.today(), supplier=payload.supplier, note="Giacenza iniziale", created_by=auth.user_id,
         ))
     record_audit(db, tenant_id=auth.tenant_id, user_id=auth.user_id, entity_type="inventory_item", entity_id=item.id,
-                 action="created", new_value=_item_out(item))
+                 action="created", new_value=_audit(item))
     db.commit()
     db.refresh(item)
     return _item_out(item)
@@ -197,13 +243,14 @@ def update_item(item_id: UUID, payload: ItemIn, db: Session = Depends(get_db), a
     area = _scope(db, auth)
     if area and payload.area != area:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Puoi spostare l'articolo solo nel tuo reparto.")
-    old = _item_out(item)
+    _check_item(db, auth, payload, item.id)
+    old = _audit(item)
     # The quantity is changed only through movements (carico, scarico, rettifica).
     for key, value in payload.model_dump(exclude={"quantity"}).items():
         setattr(item, key, value)
     item.updated_at = datetime.now(timezone.utc)
     record_audit(db, tenant_id=auth.tenant_id, user_id=auth.user_id, entity_type="inventory_item", entity_id=item.id,
-                 action="updated", old_value=old, new_value=_item_out(item))
+                 action="updated", old_value=old, new_value=_audit(item))
     db.commit()
     db.refresh(item)
     return _item_out(item)
@@ -214,7 +261,7 @@ def delete_item(item_id: UUID, db: Session = Depends(get_db), auth: AuthContext 
     _require_office(auth)
     item = _own_item(db, auth, item_id)
     record_audit(db, tenant_id=auth.tenant_id, user_id=auth.user_id, entity_type="inventory_item", entity_id=item.id,
-                 action="deleted", old_value=_item_out(item))
+                 action="deleted", old_value=_audit(item))
     for movement in db.scalars(select(InventoryMovement).where(InventoryMovement.item_id == item.id)).all():
         db.delete(movement)
     db.delete(item)
@@ -340,3 +387,49 @@ def undo_movement(movement_id: UUID, db: Session = Depends(get_db), auth: AuthCo
     item.updated_at = datetime.now(timezone.utc)
     db.delete(movement)
     db.commit()
+
+
+@router.get("/inventory/lookup")
+def lookup(code: str = Query(min_length=1, max_length=120), db: Session = Depends(get_db), auth: AuthContext = Depends(CAN_USE)):
+    """The article with this barcode or article code (what the camera scanned), or 404."""
+    text = "".join(code.split())
+    area = _scope(db, auth)
+    query = select(InventoryItem).where(InventoryItem.tenant_id == auth.tenant_id)
+    if area:
+        query = query.where(InventoryItem.area == area)
+    item = db.scalar(query.where(InventoryItem.barcode == text)) or db.scalar(
+        query.where(func.upper(func.replace(InventoryItem.code, " ", "")) == text.upper()).order_by(InventoryItem.name))
+    if item is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Nessun articolo con questo codice.")
+    return _item_out(item)
+
+
+def photo_reads_this_month(db: Session, tenant_id) -> int:
+    return db.scalar(select(func.count(AuditLog.id)).where(
+        AuditLog.tenant_id == tenant_id, AuditLog.action == "stock_photo_read", AuditLog.created_at >= month_start(),
+    )) or 0
+
+
+@router.post("/inventory/read-photo")
+def read_photo(payload: PhotoIn, db: Session = Depends(get_db), auth: AuthContext = Depends(CAN_USE)):
+    """Reads the label in the photo; returns the values to check and a small photo of the article.
+    Nothing is saved here."""
+    data = payload.image.split(",", 1)[1] if payload.image.startswith("data:") else payload.image
+    try:
+        raw = base64.b64decode(data, validate=True)
+        photo = stock_photo.thumbnail(raw)
+    except (binascii.Error, ValueError, LibrettoError):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Il file non è una foto leggibile: usa JPG o PNG.")
+    if not is_configured():
+        return {"values": None, "photo": photo, "message": "Lettura automatica non configurata."}
+    if photo_reads_this_month(db, auth.tenant_id) >= get_settings().libretto_monthly_limit:
+        return {"values": None, "photo": photo, "message": "Limite mensile di letture raggiunto."}
+    try:
+        values = stock_photo.read_article(prepare_image(raw))
+    except LibrettoError as exc:
+        return {"values": None, "photo": photo, "message": exc.user_message}
+    finally:
+        record_audit(db, tenant_id=auth.tenant_id, user_id=auth.user_id, entity_type="inventory_item", entity_id=None,
+                     action="stock_photo_read")
+        db.commit()
+    return {"values": values, "photo": photo, "message": None}

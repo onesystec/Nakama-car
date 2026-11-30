@@ -1,0 +1,120 @@
+"""Reading the label or box of a part, material or tool with Claude, to fill a Magazzino article.
+
+Only what is printed is returned (a missing or unreadable value comes back empty, never guessed).
+The workshop checks the values before saving. Uses the same key and model as the libretto reading.
+"""
+import base64
+import io
+import json
+import logging
+
+from app.core.config import get_settings
+from app.services.libretto import LibrettoError, prepare_image
+
+logger = logging.getLogger("nakama.stock_photo")
+
+CATEGORIES = ("RICAMBIO", "MATERIALE", "VERNICE", "CONSUMABILE", "LUBRIFICANTE", "ATTREZZO", "ALTRO")
+UNITS = ("PZ", "L", "KG", "M", "CF", "KIT")
+THUMB_SIDE = 240
+
+FIELDS = {
+    "name": "nome dell'articolo in italiano, breve (es. «Filtro olio», «Trasparente 2K HS», «Chiave dinamometrica 40-200 Nm»)",
+    "brand": "marca o produttore stampato",
+    "code": "codice articolo del produttore o codice OEM/ricambio stampato (non il codice a barre)",
+    "barcode": "le cifre stampate sotto il codice a barre (EAN/UPC) o il testo del QR, solo se leggibili",
+    "serial_number": "numero di serie, solo per attrezzi e strumenti",
+}
+
+SCHEMA = {
+    "type": "object",
+    "properties": {
+        "is_article": {"type": "boolean"},
+        **{field: {"type": ["string", "null"]} for field in FIELDS},
+        "category": {"type": ["string", "null"], "enum": [*CATEGORIES, None]},
+        "unit": {"type": ["string", "null"], "enum": [*UNITS, None]},
+    },
+    "required": ["is_article", *FIELDS, "category", "unit"],
+    "additionalProperties": False,
+}
+
+PROMPT = (
+    "Questa foto mostra l'etichetta, la confezione o l'oggetto di un ricambio, materiale, vernice, "
+    "consumabile, lubrificante o attrezzo di un'officina (meccanica o carrozzeria). Leggi:\n"
+    + "\n".join(f"- {field}: {what}" for field, what in FIELDS.items())
+    + f"\n- category: una tra {', '.join(CATEGORIES)}\n- unit: unità di gestione, una tra {', '.join(UNITS)} "
+    "(L per liquidi venduti a litri, KG per stucchi e polveri a peso, CF per confezioni, altrimenti PZ)\n\n"
+    "Regole: copia codici e numeri esattamente come stampati. Se un valore non c'è o non è leggibile con "
+    "certezza metti null: non dedurre e non completare mai un codice. Se la foto non mostra un articolo, "
+    "metti is_article false e tutto il resto null."
+)
+
+
+def thumbnail(raw: bytes) -> str:
+    """A small JPEG data URL of the photo, kept with the article."""
+    from PIL import Image
+
+    image = Image.open(io.BytesIO(prepare_image(raw)))
+    image.thumbnail((THUMB_SIDE, THUMB_SIDE))
+    out = io.BytesIO()
+    image.save(out, format="JPEG", quality=72)
+    return "data:image/jpeg;base64," + base64.standard_b64encode(out.getvalue()).decode()
+
+
+def _clean(field: str, value) -> str | None:
+    if value is None:
+        return None
+    text = " ".join(str(value).split())
+    if not text:
+        return None
+    if field == "barcode":
+        text = text.replace(" ", "")
+    return text[:120]
+
+
+def read_article(jpeg: bytes) -> dict:
+    """Returns {field: value or None}. Raises LibrettoError with an Italian message."""
+    import anthropic
+
+    settings = get_settings()
+    if not settings.anthropic_api_key:
+        raise LibrettoError("Lettura foto non configurata: manca la chiave API.", 503)
+    client = anthropic.Anthropic(api_key=settings.anthropic_api_key, timeout=90, max_retries=2)
+    try:
+        response = client.messages.create(
+            model=settings.libretto_model,
+            max_tokens=3000,
+            output_config={"effort": "low", "format": {"type": "json_schema", "schema": SCHEMA}},
+            messages=[{"role": "user", "content": [
+                {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                             "data": base64.standard_b64encode(jpeg).decode()}},
+                {"type": "text", "text": PROMPT},
+            ]}],
+        )
+    except anthropic.AuthenticationError as exc:
+        logger.warning("Stock photo: API key refused: %s", exc)
+        raise LibrettoError("La chiave API per la lettura delle foto non è valida.") from exc
+    except anthropic.RateLimitError as exc:
+        raise LibrettoError("Troppe letture in poco tempo: riprova tra un minuto.") from exc
+    except anthropic.APIStatusError as exc:
+        logger.warning("Stock photo: API error %s: %s", exc.status_code, exc)
+        if "credit" in str(exc).lower() or "billing" in str(exc).lower():
+            raise LibrettoError("Credito API esaurito per la lettura delle foto.") from exc
+        raise LibrettoError("Servizio di lettura non disponibile: riprova più tardi.") from exc
+    except anthropic.APIConnectionError as exc:
+        raise LibrettoError("Servizio di lettura non raggiungibile: riprova più tardi.") from exc
+
+    if response.stop_reason in ("refusal", "max_tokens"):
+        raise LibrettoError("Lettura non riuscita: riprova con un'altra foto.", 422)
+    text = next((block.text for block in response.content if block.type == "text"), "")
+    try:
+        result = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise LibrettoError("Lettura non riuscita: riprova con una foto più nitida.", 422) from exc
+    if not result.get("is_article"):
+        raise LibrettoError("Nella foto non si vede un articolo: inquadra l'etichetta.", 422)
+    values = {field: _clean(field, result.get(field)) for field in FIELDS}
+    values["category"] = result.get("category") if result.get("category") in CATEGORIES else None
+    values["unit"] = result.get("unit") if result.get("unit") in UNITS else None
+    if not any(values.values()):
+        raise LibrettoError("Nessun dato leggibile: riprova con più luce e l'etichetta a fuoco.", 422)
+    return values

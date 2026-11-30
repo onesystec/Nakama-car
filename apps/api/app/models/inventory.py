@@ -20,6 +20,8 @@ class InventoryItem(Base, UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin)
     category: Mapped[str] = mapped_column(String(20), nullable=False, default="RICAMBIO")
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     code: Mapped[str | None] = mapped_column(String(80))
+    # EAN / QR read with the camera, to find the article again by scanning it.
+    barcode: Mapped[str | None] = mapped_column(String(120), index=True)
     brand: Mapped[str | None] = mapped_column(String(80))
     unit: Mapped[str] = mapped_column(String(8), nullable=False, default="PZ")
     quantity: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False, default=0)
@@ -28,6 +30,11 @@ class InventoryItem(Base, UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin)
     location: Mapped[str | None] = mapped_column(String(80))
     supplier: Mapped[str | None] = mapped_column(String(160))
     notes: Mapped[str | None] = mapped_column(Text)
+    # Tools (ATTREZZO): serial number and condition OK | DA_RIPARARE | FUORI_USO.
+    serial_number: Mapped[str | None] = mapped_column(String(80))
+    condition: Mapped[str | None] = mapped_column(String(12))
+    # Small JPEG (data URL) of the article, shown in the list.
+    photo: Mapped[str | None] = mapped_column(Text)
 
 
 class InventoryMovement(Base, UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin):
