@@ -1,13 +1,13 @@
 """Magazzino: inventory articles and stock movements, by Meccanica / Carrozzeria.
 
-Revision ID: 0037_inventory
-Revises: 0036_technical_sheets
+Revision ID: 0040_inventory
+Revises: 0039_case_delivery
 """
 from alembic import op
 import sqlalchemy as sa
 
-revision = "0037_inventory"
-down_revision = "0036_technical_sheets"
+revision = "0040_inventory"
+down_revision = "0039_case_delivery"
 branch_labels = None
 depends_on = None
 

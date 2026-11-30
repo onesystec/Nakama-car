@@ -13,7 +13,7 @@ import type { PlateSpots } from "../../lib/plateSpots";
 import { FleetProfile, Job, JobItem } from "../../components/FleetProfile";
 import { VehicleServiceRequests } from "../../components/ServiceRequests";
 import { CustomerLogo } from "../../components/CustomerLogo";
-import { openInvoicePdf, PortalAddVehicle, PortalChat, PortalEstimates, PortalInvoices, PortalProfile, PortalSection, PortalSidebar } from "../../components/PortalSections";
+import { openInvoicePdf, PortalAddVehicle, PortalCases, PortalChat, PortalEstimates, PortalInvoices, PortalProfile, PortalSection, PortalSidebar, PortalWorkshop3D } from "../../components/PortalSections";
 import { clearPortalToken, getPortalToken, portalError, portalFetch, savePortalToken } from "../../lib/portal";
 
 type Maintenance = {
@@ -407,20 +407,23 @@ export default function PortalPage() {
               </p>
             )}
             <div className="portal-fleet-list" ref={gridRef}>
-              {me && vehicles.length === 0 && <p className="hint">{t("Nessun veicolo registrato: aggiungilo dal menu o contatta l'officina.")}</p>}
+              {me && vehicles.length === 0 && <p className="hint">{t("Nessun veicolo registrato.")}</p>}
               {me && vehicles.length > 0 && <FleetProfile mode="portal" query={query} stateFilter={stateFilter} onOpenVehicle={openVehicle} />}
             </div>
           </>
         ) : section === "shop" || section === "pickup" ? (
           <section className="portal-section-plain">
             <h2>{t(section === "shop" ? "In manutenzione o riparazione" : "Da ritirare")}</h2>
-            {section === "pickup" && toPickUp.length > 0 && <p className="hint">{t("Questi veicoli sono pronti: puoi passare a ritirarli in officina.")}</p>}
             {search}
             <div className="portal-grid">
               {(section === "shop" ? inRepair : toPickUp).map(card)}
               {(section === "shop" ? inRepair : toPickUp).length === 0 && <p className="hint">{t(section === "shop" ? "Nessun veicolo in officina in questo momento." : "Nessun veicolo da ritirare.")}</p>}
             </div>
           </section>
+        ) : section === "cases" ? (
+          <PortalCases onOpenVehicle={openVehicle} />
+        ) : section === "workshop" ? (
+          <PortalWorkshop3D onOpenVehicle={openVehicle} />
         ) : section === "estimates" ? (
           <PortalEstimates onOpenVehicle={openVehicle} />
         ) : section === "invoices" ? (

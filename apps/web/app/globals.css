@@ -1732,6 +1732,16 @@ body:has(.modal-backdrop) .chat-bubble-fab, body:has(.modal-backdrop) .chat-bubb
 .staff-sheet dl { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
 .staff-sheet dt { font-size: 11px; color: var(--muted); }
 .staff-sheet dd { margin: 2px 0 0; font-size: 13px; }
+.staff-editor { display: grid; gap: 4px; }
+.staff-sheet .staff-editor .profile-form { padding: 8px 4px 16px; }
+.staff-documents { border-top: 1px solid var(--line); }
+.staff-document-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.staff-document { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.staff-document small { color: var(--muted); font-size: 12px; }
+.staff-document .record-delete { margin-left: auto; color: #b42318; }
+.staff-document-name { font-weight: 600; text-align: left; overflow-wrap: anywhere; }
+.status-chip.staff-expired { background: #fde8e7; color: #b42318; }
+.status-chip.staff-expiring { background: #fff4e0; color: #a2530c; }
 
 @media (max-width: 720px) {
   .profile-layout { grid-template-columns: 1fr; }
@@ -1922,6 +1932,12 @@ button.portal-unread { width: 100%; text-align: left; border: 0; font: inherit; 
 .portal-docs small { color: #62666d; }
 .portal-docs button.plate-chip { cursor: pointer; font: inherit; font-weight: 800; }
 .portal-doc-total { white-space: nowrap; }
+.portal-case-filters { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 10px; }
+.portal-case-filters button { padding: 7px 14px; border: 1px solid #cbd6df; border-radius: 999px; background: #fff; color: #17394d; font-weight: 600; cursor: pointer; }
+.portal-case-filters button.active { background: #17394d; border-color: #17394d; color: #fff; }
+.portal-cases .portal-status-text { font-size: 13px; font-weight: 600; color: #1f6aa5; }
+.portal-workshop-frame { display: block; width: 100%; height: 62vh; min-height: 380px; border: 0; border-radius: 16px; margin: 6px 0 14px; background: #0e1c2b; }
+.portal-scene-list li { grid-template-columns: auto minmax(0, 1fr) auto; }
 .portal-doc-action { white-space: nowrap; text-decoration: none; text-align: center; }
 .portal-doc-kind { font-size: 12px; font-weight: 700; color: #62666d; }
 .status-chip.warn { background: #fff3dc; color: #8a5a00; }
@@ -1952,6 +1968,9 @@ button.portal-unread { width: 100%; text-align: left; border: 0; font: inherit; 
   .portal-chat { grid-template-columns: 1fr; }
   .portal-docs li { grid-template-columns: auto minmax(0, 1fr) auto; }
   .portal-docs li > .status-chip { grid-column: 2; justify-self: start; }
+  .portal-cases li { display: flex; flex-wrap: wrap; gap: 8px 10px; }
+  .portal-cases li > div { flex: 1 1 100%; order: -1; }
+  .portal-cases li > .portal-doc-action { margin-left: auto; }
   .portal-add-form { grid-template-columns: 1fr; }
 }
 
@@ -1962,6 +1981,8 @@ button.portal-unread { width: 100%; text-align: left; border: 0; font: inherit; 
 [data-theme="dark"] .portal-nav-item.active .portal-nav-count { background: #29415a; }
 [data-theme="dark"] :is(.portal-summary div, .portal-summary button, .portal-card, .portal-chat-list button, .portal-docs li, .portal-history li, .portal-current) { background: #142538; color: #e7eef7; border-color: #34475c; }
 [data-theme="dark"] :is(.portal-summary span, .portal-free, .portal-maintenance, .portal-docs small, .portal-chat-meta small, .portal-modal dt, .portal-doc-kind) { color: #adbed1; }
+[data-theme="dark"] .portal-case-filters button { background: #142538; color: #e7eef7; border-color: #34475c; }
+[data-theme="dark"] .portal-case-filters button.active { background: #8acbff; color: #0e1c2b; border-color: #8acbff; }
 [data-theme="dark"] .portal-summary .soon { background: #302b1e; border-color: #705d33; }
 [data-theme="dark"] .portal-summary .due { background: #471f2b; border-color: #82404d; }
 [data-theme="dark"] :is(.portal-in-shop, .portal-status-text) { color: #8acbff; }
@@ -2485,6 +2506,83 @@ button.fleet-vehicle-link .plate-chip { justify-self: start; }
 }
 .costs-delete { margin-left: 10px; border: 1px solid #e3c4c9; background: transparent; color: #c0283f; border-radius: 6px; width: 24px; height: 24px; line-height: 1; cursor: pointer; font-size: 15px; }
 .costs-delete:hover { background: #fff0f2; }
+
+/* Preventivi: targa in evidenza e preventivo aperto segnato nella lista */
+.estimate-editor { scroll-margin-top: 80px; }
+.estimate-title { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.estimate-title small { font-size: 14px; font-weight: 600; color: var(--muted, #5b6470); }
+.estimate-vehicle { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.estimate-vehicle .plate-chip { font-size: 15px; }
+.data-table.estimates.editing { outline: 2px solid #1f4aa0; outline-offset: -2px; background: rgba(31, 74, 160, .06); }
+.editing-note { color: #1f4aa0; font-weight: 700; }
+.draft-restored { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; margin: 0 0 12px; padding: 10px 14px; border: 1px solid #f0c36d; border-left: 5px solid #e0a106; border-radius: 10px; background: #fff8e6; color: #5c4300; font-weight: 600; }
+.draft-restored button { color: #8a5a00; }
+[data-theme="dark"] .draft-restored { background: #3a2d0a; border-color: #8a6a1a; color: #ffe3a3; }
+[data-theme="dark"] .draft-restored button { color: #ffd479; }
+
+/* Worker who opened the pratica: stays on it to the end of the job. */
+.case-mechanic { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 10px; background: var(--soft); }
+.case-mechanic-icon { font-size: 22px; line-height: 1; }
+.case-mechanic-body { display: flex; flex-direction: column; gap: 1px; flex: 1 1 200px; min-width: 0; }
+.case-mechanic-body small { color: var(--muted); font-size: 12px; }
+.case-mechanic-body > small:first-child { text-transform: uppercase; letter-spacing: .04em; font-weight: 700; }
+.case-mechanic-body strong { font-size: 17px; }
+.case-mechanic-body em { color: var(--muted); font-size: 14px; }
+.case-mechanic-edit { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; flex: 1 1 100%; }
+.case-mechanic-edit select { flex: 1 1 200px; min-width: 0; }
+.case-mechanic-error { flex: 1 1 100%; margin: 0; color: var(--danger); }
+.case-row-mechanic { display: inline-block; margin-left: 8px; white-space: nowrap; font-weight: 600; color: var(--ink); }
+
+/* «Realizza lavoro»: the worker takes the job; their name stays on the pratica. */
+.job-take { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 14px 0; padding: 14px 16px; border: 2px dashed var(--warning); border-radius: 12px; background: var(--soft); }
+.job-take > div { display: flex; flex-direction: column; gap: 2px; flex: 1 1 240px; min-width: 0; }
+.job-take small { color: var(--muted); }
+.job-take > span { font-size: 24px; }
+.job-take button { font-size: 18px; padding: 12px 22px; }
+.job-take.taken { border-style: solid; border-color: var(--line); }
+.job-take.taken.mine { border-color: var(--success); }
+.job-mechanic { font-weight: 700; }
+.job-mechanic.free { color: var(--warning); }
+.job-mechanic.mine { color: var(--success); }
+.job-take:not(.taken) { border: 0; background: none; padding: 0; }
+
+/* «Il mio lavoro» compatto: meno spazio tra riquadri e testi. */
+.panel:has(> .job-grid) .panel-head, .panel:has(> .empty-state) .panel-head { padding: 10px 14px; }
+.panel:has(> .job-grid) .panel-head h2 { font-size: 15px; }
+.job-grid { gap: 8px; padding: 10px 12px; }
+.job-card { gap: 3px; padding: 10px 12px; }
+.job-card .new-tag { margin-bottom: 2px; }
+.new-jobs-banner { padding: 8px 12px; margin-bottom: 8px; }
+.panel + .panel:has(> .job-grid), .panel:has(> .job-grid) + .panel { margin-top: 8px; }
+.job-detail { padding: 12px; gap: 8px; }
+.job-head { gap: 10px; }
+.job-vehicle-view { gap: 10px; }
+.job-specs { gap: 6px; padding: 10px; }
+.job-request { padding: 8px 10px; }
+.job-take { margin: 0; }
+.job-take.taken { padding: 8px 12px; }
+.task-group-title { margin: 2px 0 0; }
+.task-buttons { gap: 8px; }
+.task-button { min-height: 64px; padding: 10px; gap: 10px; }
+.task-card { gap: 4px; }
+.task-note { padding: 6px 10px; }
+.panel > .empty-state { padding: 12px 14px; margin: 0; }
+.job-vehicle-view .damage-photo-map { margin: 0; gap: 6px; }
+.job-detail > .hint, .job-detail > h3 { margin: 0; }
+
+/* «Consegnati»: vehicles handed back, one compact row each. */
+.delivered-list { display: grid; gap: 6px; }
+.delivered-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) auto; gap: 8px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); border-left: 4px solid #1e9e5a; border-radius: 10px; background: var(--panel); }
+.delivered-main, .delivered-facts, .delivered-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.delivered-main small, .delivered-facts small { color: var(--muted); }
+.delivered-links { justify-content: flex-end; }
+.delivered-links a:not(.status-chip) { font-weight: 700; font-size: 13px; }
+a.status-chip { text-decoration: none; }
+.case-delivery { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0; }
+@media (max-width: 760px) {
+  .delivered-row { grid-template-columns: 1fr; }
+  .delivered-links { justify-content: flex-start; }
+}
 
 /* Magazzino (stock of Meccanica and Carrozzeria). Reuses the Costi officina layout. */
 .stock-scope { margin: 0; display: flex; align-items: center; gap: 8px; font-weight: 700; color: var(--nakama-navy); }

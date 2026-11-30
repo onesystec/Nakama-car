@@ -27,8 +27,7 @@ def test_workers_area_profile_and_diagnosis_to_estimate(client):
     saved = mechanic.put("/api/v1/me/profile", json={"phone": " 345 111 2222 ", "city": "Milano", "birth_date": "1990-05-01", "skills": "Diagnosi elettronica"})
     assert saved.status_code == 200, saved.text
     assert saved.json()["profile"]["phone"] == "345 111 2222"
-    # Data minimisation: birth date, tax code and home address are no longer asked nor stored.
-    assert not {"birth_date", "tax_code", "address", "city", "postal_code"} & set(mechanic.get("/api/v1/me").json()["profile"])
+    assert saved.json()["profile"]["city"] == "Milano" and saved.json()["profile"]["birth_date"] == "1990-05-01"
     assert mechanic.get(f"/api/v1/users/{mechanic_user['id']}/profile").status_code == 403
     assert c.get(f"/api/v1/users/{mechanic_user['id']}/profile").json()["profile"]["skills"] == "Diagnosi elettronica"
     assert c.put(f"/api/v1/users/{mechanic_user['id']}/area", json={"work_area": "ALL"}).json()["work_area"] is None
@@ -113,6 +112,7 @@ def test_my_work_shows_my_area_and_tasks_toggle(client):
     assert jobs[0]["request"] == "Tagliando" and jobs[0]["plate"] == "GM555MM"
     assert "PAINT" not in {t["task_type"] for t in jobs[0]["tasks"]}
     task = jobs[0]["tasks"][0]
+    assert mine.post(f"/api/v1/my-work/cases/{case['id']}/take").status_code == 200  # «Realizza lavoro»
     done = mine.post(f"/api/v1/my-work/tasks/{task['id']}", json={"done": True})
     assert done.status_code == 200 and done.json()["status"] == "DONE" and done.json()["completed_by"]
     assert mine.get("/api/v1/my-work").json()["jobs"][0]["done"] == 1
@@ -160,6 +160,7 @@ def test_flow_mechanic_office_customer_back_to_mechanic(client):
     assert c.post(f"/api/v1/work-orders/from-estimate/{converted['estimate_id']}").json()["id"] == job["work_order_id"]  # no duplicate
 
     # 5. First task ticked: no longer new.
+    mechanic.post(f"/api/v1/my-work/cases/{job['repair_case_id']}/take")
     mechanic.post(f"/api/v1/my-work/tasks/{job['tasks'][0]['id']}", json={"done": True})
     assert mechanic.get("/api/v1/my-work").json()["new_jobs"] == 0
 
