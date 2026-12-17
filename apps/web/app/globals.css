@@ -2753,10 +2753,25 @@ a.status-chip { text-decoration: none; }
 .my-work-page .topbar-title { position: relative; width: 100%; justify-content: center; padding-inline: 90px; }
 .my-work-page .topbar-title .eyebrow, .my-work-page .top-actions:empty { display: none; }
 .my-work-page .topbar-title > div { min-width: 0; text-align: center; }
-.my-work-page .topbar-title h1 { text-transform: uppercase; }
+.my-work-page .topbar-title h1 { text-transform: none; }
 .my-work-page .topbar-title .back-button { position: absolute; left: 0; }
 @media (max-width: 600px) {
   .my-work-page .topbar-title { padding-inline: 65px; }
   .my-work-page .topbar-title h1 { font-size: 19px; line-height: 1.2; }
   .my-work-page .topbar-title .back-button { padding-inline: 0; font-size: 12px; }
+}
+
+/* Shared section headers: only the title, centered independently of actions. */
+.topbar.nakama-topbar.section-header { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-items: center; }
+.section-header .topbar-title.section-heading { position: relative; display: flex; justify-content: center; width: 100%; min-width: 0; padding-inline: 90px; gap: 0; }
+.section-header .section-heading > div { min-width: 0; text-align: center; }
+.section-header .section-heading h1 { margin: 0; overflow-wrap: anywhere; }
+.section-header .section-heading .back-button { position: absolute; left: 0; padding: 6px 0; }
+.section-header .top-actions:empty { display: none; }
+.section-header .top-actions { justify-content: flex-end; flex-wrap: wrap; }
+@media (max-width: 600px) {
+  .section-header .topbar-title.section-heading { padding-inline: 62px; }
+  .section-header .section-heading h1 { font-size: 20px; line-height: 1.2; }
+  .section-header .section-heading .back-button { font-size: 12px; }
+  .section-header .top-actions { gap: 6px; justify-content: space-between; }
 }

@@ -190,7 +190,7 @@ export default function OfficinaPage() {
   );
 
   const allAreas = !data?.work_area;
-  const title = allAreas ? "Lavori in corso" : "Il mio lavoro";
+  const title = "Lavoro";
   const job = data?.jobs.find((item) => item.work_order_id === openId) || null;
 
   if (!signedIn) return <SectionShell title={title} className="my-work-page"><div className="empty-state"><a href="/login">{t("Accedi")}</a></div></SectionShell>;
