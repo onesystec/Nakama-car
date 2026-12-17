@@ -339,10 +339,13 @@ export default function DiagnosiPage() {
           <h2>{editing ? t("Modifica diagnosi") : t("Nuova diagnosi rapida")}</h2>
         </div></div>
         <div className="diagnosis-grid">
-          <label className="plate-field">{t("Targa")}
+          <label className="plate-field span-all">{t("Targa")}
             <input required value={form.license_plate} autoCapitalize="characters" autoComplete="off" placeholder="AB123CD"
               onChange={(e) => setForm({ ...form, license_plate: e.target.value.toUpperCase().replace(/[^A-Z0-9 ]/g, "") })} />
           </label>
+          <div className="span-all">
+            <FuelGauge value={form.fuel_level} onChange={(fuel_level) => setForm((current) => ({ ...current, fuel_level }))} />
+          </div>
           {known && (
             <div className="known-vehicle vehicle-card">
               <VehicleFront make={known.make} model={known.model} year={known.year} color={known.color} size={96} />
@@ -405,9 +408,16 @@ export default function DiagnosiPage() {
               onChange={(e) => setForm({ ...form, parts_request: e.target.value })}
               placeholder={t("Scrivi i ricambi necessari e le quantità")} />
           </label>
+          <div className="hours-stepper span-all" role="group" aria-label={t("Ore di lavoro")}>
+            <span>{t("Ore di lavoro")}</span>
+            <button type="button" onClick={() => hours(-0.5)} aria-label="-0,5">−</button>
+            <strong>{form.labor_hours.toLocaleString("it-IT")} h</strong>
+            <button type="button" onClick={() => hours(0.5)} aria-label="+0,5">＋</button>
+            {[1, 2, 4].map((value) => <button type="button" key={value} className="ghost" onClick={() => hours(value)}>+{value} h</button>)}
+            {form.labor_hours > 0 && <button type="button" className="ghost" onClick={() => setForm({ ...form, labor_hours: 0 })}>{t("Azzera")}</button>}
+          </div>
         </div>
 
-        <FuelGauge value={form.fuel_level} onChange={(fuel_level) => setForm((current) => ({ ...current, fuel_level }))} />
         <CheckInPhotos
           pending={pendingPhotos}
           onAdd={(photos) => setPendingPhotos((current) => [...current, ...photos].slice(0, 20))}
@@ -417,14 +427,6 @@ export default function DiagnosiPage() {
           onRemoveSaved={removeSavedPhoto}
         />
 
-        <div className="hours-stepper" role="group" aria-label={t("Ore di lavoro")}>
-          <span>{t("Ore di lavoro")}</span>
-          <button type="button" onClick={() => hours(-0.5)} aria-label="-0,5">−</button>
-          <strong>{form.labor_hours.toLocaleString("it-IT")} h</strong>
-          <button type="button" onClick={() => hours(0.5)} aria-label="+0,5">＋</button>
-          {[1, 2, 4].map((value) => <button type="button" key={value} className="ghost" onClick={() => hours(value)}>+{value} h</button>)}
-          {form.labor_hours > 0 && <button type="button" className="ghost" onClick={() => setForm({ ...form, labor_hours: 0 })}>{t("Azzera")}</button>}
-        </div>
 
         <div className="diagnosis-lines">
           {lines.map((line, index) => (
