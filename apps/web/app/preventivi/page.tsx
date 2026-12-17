@@ -139,7 +139,7 @@ function linePayload(line: Line) {
 // Column names, shown above each number on phones (the table header is hidden there).
 const fieldLabels: Partial<Record<string, string>> = {
   quantity: "Q.tà", unit_price: "Prezzo ricambio", markup_percent: "Ricarico %", discount_percent: "Sconto %", labor_hours: "Ore",
-  labor_rate: "€/h", paint_hours: "Ore vernice", materials: "Materiali", vat_rate: "IVA %",
+  labor_rate: "€/h", paint_rate: "€/h", paint_hours: "Ore vernice", materials: "Materiali", vat_rate: "IVA %",
 };
 type Shared = {
   url: string; estimate_number: string | null; total: string | null; customer_name: string | null;
@@ -290,6 +290,7 @@ function EstimateEditor({ id, summary, onClose, onChanged }: { id: string; summa
   useEffect(() => { panelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }, [id]);
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
+  const [workType, setWorkType] = useState<"BODY" | "MECHANICAL" | null>(null);
   const [rates, setRates] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [savingId, setSavingId] = useState<string | null>(null);
@@ -308,7 +309,12 @@ function EstimateEditor({ id, summary, onClose, onChanged }: { id: string; summa
       setError(t("Preventivo non trovato."));
       return;
     }
-    setEstimate(await estimateResponse.json());
+    const loadedEstimate: Estimate = await estimateResponse.json();
+    const caseResponse = await apiFetch(`/cases/${loadedEstimate.repair_case_id}`);
+    if (!caseResponse.ok) { setError(t("Preventivo non trovato.")); return; }
+    const repairCase = await caseResponse.json();
+    setWorkType(repairCase.work_type);
+    setEstimate(loadedEstimate);
     const data: Line[] = await linesResponse.json();
     const loaded = data.map((line) => Object.fromEntries(Object.entries(line).map(([key, value]) => [key, value === null ? "" : String(value)])) as unknown as Line);
     const previous = savedRef.current;
@@ -338,6 +344,14 @@ function EstimateEditor({ id, summary, onClose, onChanged }: { id: string; summa
   }, [id]);
 
   const locked = !estimate || estimate.status === "APPROVED";
+  const allowedCategories = categories.filter((category) => workType === "MECHANICAL"
+    ? !["BODY_LABOR", "PAINT"].includes(category)
+    : !["MECHANICAL_LABOR", "DIAGNOSTIC", "ELECTRICAL"].includes(category));
+  const rowFields = (line: Line): (keyof Line)[] => ["quantity", "unit_price", "markup_percent", "discount_percent",
+    line.category === "PAINT" ? "paint_hours" : "labor_hours", line.category === "PAINT" ? "paint_rate" : "labor_rate", "vat_rate"];
+  const legacyFields = (line: Line): (keyof Line)[] => (line.category === "PAINT"
+    ? ["labor_hours", "materials"] as const : ["paint_hours", "materials"] as const).filter((field) => Number(line[field]) > 0);
+
 
   async function discardDraft() {
     writeDraft(id, null);
@@ -371,7 +385,7 @@ function EstimateEditor({ id, summary, onClose, onChanged }: { id: string; summa
       if (position !== index) return line;
       const next = { ...line, ...patch };
       if (patch.category && rateKeyByCategory[patch.category] && rates[rateKeyByCategory[patch.category]]) {
-        next.labor_rate = rates[rateKeyByCategory[patch.category]];
+        next[patch.category === "PAINT" ? "paint_rate" : "labor_rate"] = rates[rateKeyByCategory[patch.category]];
       }
       return next;
     }));
@@ -524,22 +538,24 @@ function EstimateEditor({ id, summary, onClose, onChanged }: { id: string; summa
         </div>
       )}
       {locked && estimate && <p className="hint">{t("Il preventivo approvato non è modificabile.")}</p>}
-      <div className="line-editor" role="table" aria-label={t("Righe del preventivo")}>
+      <p className="hint"><strong>{t(workType === "MECHANICAL" ? "Meccanica" : "Carrozzeria")}</strong></p>
+      <div className="line-editor separated" role="table" aria-label={t("Righe del preventivo")}>
         <div className="line-row head" role="row">
-          <span>{t("Tipo")}</span><span>{t("Descrizione")}</span><span>{t("Q.tà")}</span><span>{t("Prezzo ricambio")}</span><span title={t("Ricarico sul costo del ricambio: solo per l’officina, non compare nel preventivo del cliente.")}className="internal-head">{t("Ricarico %")}</span><span>{t("Sconto %")}</span>
-          <span>{t("Ore")}</span><span>{t("€/h")}</span><span>{t("Ore vernice")}</span><span>{t("Materiali")}</span><span>{t("IVA %")}</span><span className="num">{t("Imponibile")}</span><span className="num">{t("Totale")}</span><span />
+          <span>{t("Tipo")}</span><span>{t("Descrizione")}</span><span>{t("Q.tà")}</span><span>{t("Prezzo unit.")}</span><span title={t("Ricarico sul costo del ricambio: solo per l’officina, non compare nel preventivo del cliente.")}className="internal-head">{t("Ricarico %")}</span><span>{t("Sconto %")}</span>
+          <span>{t("Ore")}</span><span>{t("€/h")}</span><span>{t("IVA %")}</span><span className="num">{t("Imponibile")}</span><span className="num">{t("Totale")}</span><span />
         </div>
         {lines.length === 0 && <div className="empty-state">{t("Nessuna riga.")}</div>}
         {lines.map((line, index) => (
           <div className={`line-row${priced[index].missing.size ? " unpriced" : ""}${priced[index].dirty && !locked ? " dirty" : ""}`} role="row" key={line.id || `new-${index}`}>
             <select aria-label={t("Tipo")} disabled={locked} value={line.category} onChange={(e) => update(index, { category: e.target.value })}>
-              {categories.map((code) => <option key={code} value={code}>{t(code)}</option>)}
+              {!allowedCategories.includes(line.category) && <option value={line.category} disabled>{t(line.category)}</option>}
+              {allowedCategories.map((code) => <option key={code} value={code}>{t(code)}</option>)}
             </select>
             <input aria-label={t("Descrizione")} disabled={locked} value={line.description} maxLength={255} onChange={(e) => update(index, { description: e.target.value })} />
-            {(["quantity", "unit_price", "markup_percent", "discount_percent", "labor_hours", "labor_rate", "paint_hours", "materials", "vat_rate"] as (keyof Line)[]).map((field) => (
+            {rowFields(line).map((field) => (
               <label key={field} className={`line-field${priced[index].missing.has(field as never) ? " missing" : ""}${field === "markup_percent" ? " internal" : ""}`} title={field === "markup_percent" ? t("Ricarico sul costo del ricambio: solo per l’officina, non compare nel preventivo del cliente.") : undefined}>
-                <small>{t(fieldLabels[field] || String(field))}</small>
-                <input aria-label={t(fieldLabels[field] || String(field))} type="number" inputMode="decimal" min="0" step="0.01" disabled={locked} value={line[field] || ""} onChange={(e) => update(index, { [field]: e.target.value } as Partial<Line>)} />
+                <small>{t(field === "paint_hours" ? "Ore" : field === "unit_price" ? "Prezzo unit." : fieldLabels[field] || String(field))}</small>
+                <input aria-label={t(field === "paint_hours" ? "Ore" : field === "unit_price" ? "Prezzo unit." : fieldLabels[field] || String(field))} type="number" inputMode="decimal" min="0" step="0.01" disabled={locked} value={line[field] || ""} onChange={(e) => update(index, { [field]: e.target.value } as Partial<Line>)} />
               </label>
             ))}
             <span className="line-net">
@@ -557,6 +573,13 @@ function EstimateEditor({ id, summary, onClose, onChanged }: { id: string; summa
               {!locked && <button className={priced[index].dirty ? "needs-save" : ""} onClick={() => saveLine(index)} disabled={savingId !== null}>{savingId === (line.id || `new-${index}`) ? "…" : t("Salva")}</button>}
               {!locked && <button onClick={() => removeLine(index)} aria-label={t("Elimina riga")}>✕</button>}
             </span>
+            {legacyFields(line).length > 0 && <details className="legacy-line-costs">
+              <summary>{t("Costi aggiuntivi già salvati")}</summary>
+              {legacyFields(line).flatMap((field) => field === "paint_hours" ? [field, "paint_rate" as keyof Line] : field === "labor_hours" ? [field, "labor_rate" as keyof Line] : [field]).map((field) => <label key={field}>{t(fieldLabels[field] || String(field))}
+                <input type="number" min="0" step="0.01" disabled={locked} value={line[field]} onChange={(e) => update(index, { [field]: e.target.value })} />
+              </label>)}
+            </details>}
+
           </div>
         ))}
         {lines.length > 0 && (

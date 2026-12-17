@@ -989,6 +989,11 @@ html[data-theme="dark"], html[data-theme="dark"] body { background: #0b1725; col
 .estimate-editor .panel-head p { font-size: 12px; }
 .line-editor { overflow-x: auto; margin-top: 12px; border: 1px solid var(--line); border-radius: 10px; }
 .line-row { display: grid; grid-template-columns: 140px minmax(200px, 2fr) repeat(9, minmax(66px, .6fr)) 100px 110px 150px; gap: 6px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--line); min-width: 1400px; font-size: 12px; }
+.line-editor.separated .line-row { grid-template-columns: 140px minmax(200px, 2fr) repeat(7, minmax(66px, .6fr)) 100px 110px 150px; min-width: 1230px; }
+.line-editor.separated .line-row.estimate-sum .sum-label { grid-column: 1 / span 9; }
+.legacy-line-costs { grid-column: 1 / -1; padding: 8px; background: var(--soft); }
+.legacy-line-costs summary { cursor: pointer; }
+.legacy-line-costs label { display: inline-grid; gap: 4px; max-width: 180px; margin: 8px; }
 .line-row:last-child { border-bottom: 0; }
 .line-row.head { background: #f8f9fa; color: #7d8289; font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
 .line-row input, .line-row select { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 7px; font: inherit; background: var(--panel); color: inherit; }
@@ -1592,6 +1597,8 @@ body:has(.modal-backdrop) .chat-bubble-fab, body:has(.modal-backdrop) .chat-bubb
   .data-table .table-actions button, .data-table .table-actions a { min-height: 40px; }
   .line-editor { overflow-x: visible; border: 0; }
   .line-row { min-width: 0; grid-template-columns: 1fr 1fr; gap: 8px; border: 1px solid var(--line); border-radius: 12px; margin-bottom: 10px; padding: 10px; font-size: 14px; }
+  .line-editor.separated .line-row { min-width: 0; grid-template-columns: 1fr 1fr; }
+  .line-editor.separated .line-row.estimate-sum .sum-label { grid-column: 1 / -1; }
   .line-row.head { display: none; }
   .line-row > select, .line-row > input { grid-column: 1 / -1; }
   .line-field small { display: block; font-size: 11px; color: #62666d; margin-bottom: 2px; }

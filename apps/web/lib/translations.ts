@@ -1169,6 +1169,7 @@ Object.assign(spanish, {
   "Prezzo ricambio": "Precio del repuesto",
   "Sconto %": "Descuento %",
   "€/h": "€/h",
+  "Costi aggiuntivi già salvati": "Costes adicionales ya guardados",
   "Ore vernice": "Horas pintura",
   "Materiali": "Materiales",
   "IVA %": "IVA %",

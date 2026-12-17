@@ -67,8 +67,8 @@ export function missingPriceFields(line: PricedFields, terms: PricingTerms | nul
   const zero = (field: keyof PricedFields) => num(line[field]) <= 0;
   if (line.category === "PAINT") {
     if (zero("paint_hours") && zero("labor_hours")) missing.push("paint_hours", "labor_hours");
-    else if (zero("labor_rate")) missing.push("labor_rate");
-    if (zero("materials")) missing.push("materials");
+    if (!zero("paint_hours") && zero("paint_rate")) missing.push("paint_rate");
+    if (!zero("labor_hours") && zero("labor_rate")) missing.push("labor_rate");
   } else if (laborCategories.has(line.category)) {
     if (zero("labor_hours")) missing.push("labor_hours");
     if (zero("labor_rate")) missing.push("labor_rate");
