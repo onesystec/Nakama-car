@@ -62,7 +62,7 @@ async function photoData(file: File, side = 1600): Promise<string> {
     URL.revokeObjectURL(url);
   }
 }
-type PhotoReading = { values: Partial<Record<"name" | "brand" | "code" | "barcode" | "serial_number" | "category" | "unit", string | null>> | null; photo: string; message?: string | null };
+type PhotoReading = { values: Partial<Record<"name" | "brand" | "code" | "barcode" | "serial_number" | "category" | "unit", string | null>> | null; photo: string; message?: string | null; recognition_basis?: "LABEL" | "VISUAL" | "UNCERTAIN" | null };
 async function readPhoto(file: File): Promise<PhotoReading> {
   const response = await apiFetch("/inventory/read-photo", { method: "POST", body: JSON.stringify({ image: await photoData(file) }) });
   if (!response.ok) throw new Error(await apiError(response, "Impossibile leggere la foto."));
@@ -293,6 +293,8 @@ function ItemForm({ item, draft, fixedArea, defaultArea, defaultCategory, canMan
   const [notice, setNotice] = useState("");
   const [saving, setSaving] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const galleryRef = useRef<HTMLInputElement>(null);
+  const touched = useRef(new Set<string>());
 
   async function takePhoto(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -302,14 +304,20 @@ function ItemForm({ item, draft, fixedArea, defaultArea, defaultCategory, canMan
     try {
       const result = await readPhoto(file);
       setPhoto(result.photo);
-      if (result.message) setNotice(result.message);
-      const filled: string[] = [];
-      const next = { ...form };
-      for (const [key, value] of Object.entries(result.values || {})) {
-        if (value && key in next && !(next as Record<string, string>)[key]) { (next as Record<string, string>)[key] = value; filled.push(key); }
-        else if (value && (key === "category" || key === "unit") && !item) { (next as Record<string, string>)[key] = value; filled.push(key); }
-      }
-      setForm(next); setRead(filled);
+      setNotice(result.message || (result.recognition_basis === "VISUAL"
+        ? "Tipo riconosciuto dall'immagine: controlla nome e dati prima di salvare."
+        : result.recognition_basis === "UNCERTAIN" ? "Articolo non riconosciuto con certezza: aggiungi una foto più chiara dell'etichetta."
+        : "Dati letti dalla foto: controllali prima di salvare."));
+      const filled = Object.entries(result.values || {}).filter(([key, value]) => value && !touched.current.has(key)).map(([key]) => key);
+      setForm((current) => {
+        const next = { ...current };
+        for (const [key, value] of Object.entries(result.values || {})) {
+          if (value && key in next && !touched.current.has(key) && !(next as Record<string, string>)[key]) { (next as Record<string, string>)[key] = value; }
+          else if (value && (key === "category" || key === "unit") && !item && !touched.current.has(key)) { (next as Record<string, string>)[key] = value; }
+        }
+        return next;
+      });
+      setRead(filled);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Impossibile leggere la foto.");
     } finally {
@@ -317,7 +325,7 @@ function ItemForm({ item, draft, fixedArea, defaultArea, defaultCategory, canMan
     }
   }
   const mark = (key: string) => read.includes(key) ? "stock-read" : undefined;
-  const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value });
+  const set = (key: keyof typeof form) => (e: { target: { value: string } }) => { touched.current.add(key); setForm((current) => ({ ...current, [key]: e.target.value })); };
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -352,10 +360,13 @@ function ItemForm({ item, draft, fixedArea, defaultArea, defaultCategory, canMan
         <div className="stock-photo">
           {photo ? <img src={photo} alt={form.name} /> : <i aria-hidden="true">▣</i>}
           <div>
-            <button type="button" className="primary" disabled={reading} onClick={() => fileRef.current?.click()}>{reading ? t("Lettura…") : `◉ ${t("Foto etichetta")}`}</button>
+            <button type="button" className="primary" disabled={reading} onClick={() => fileRef.current?.click()}>{reading ? t("Lettura…") : `◉ ${t("Scatta foto articolo")}`}</button>
+            <button type="button" className="secondary" disabled={reading} onClick={() => galleryRef.current?.click()}>{t("Carica foto articolo")}</button>
             <button type="button" className="secondary" onClick={() => setScanning(true)}>▣ {t("Scansiona codice")}</button>
             {photo && <button type="button" className="ghost" onClick={() => setPhoto("")}>{t("Togli foto")}</button>}
             <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => void takePhoto(e)} />
+            <input ref={galleryRef} type="file" accept="image/*" hidden onChange={(e) => void takePhoto(e)} />
+            <p className="hint">{t("La foto propone nome, marca e codici leggibili. Prezzi e quantità restano da inserire.")}</p>
           </div>
         </div>
         {notice && <p className="hint" role="status">{t(notice)}</p>}
