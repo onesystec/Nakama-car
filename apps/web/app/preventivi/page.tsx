@@ -57,10 +57,10 @@ const rateKeyByCategory: Record<string, string> = {
 };
 const numericFields: (keyof Line)[] = ["quantity", "unit_price", "markup_percent", "discount_percent", "labor_hours", "labor_rate", "paint_hours", "paint_rate", "materials", "vat_rate"];
 
-function blankLine(rates: Record<string, string>): Line {
+function blankLine(): Line {
   return {
     id: "", category: "PART", description: "", quantity: "1", unit_price: "0", markup_percent: "0", discount_percent: "0",
-    labor_hours: "0", labor_rate: rates.MECHANICAL || "50", paint_hours: "0", paint_rate: rates.PAINT || "48",
+    labor_hours: "0", labor_rate: "0", paint_hours: "0", paint_rate: "0",
     materials: "0", vat_rate: "22",
   };
 }
@@ -347,6 +347,7 @@ function EstimateEditor({ id, summary, onClose, onChanged }: { id: string; summa
   const allowedCategories = categories.filter((category) => workType === "MECHANICAL"
     ? !["BODY_LABOR", "PAINT"].includes(category)
     : !["MECHANICAL_LABOR", "DIAGNOSTIC", "ELECTRICAL"].includes(category));
+  const usesLabor = (line: Line) => Boolean(rateKeyByCategory[line.category]) || Number(line.labor_hours) > 0 || Number(line.paint_hours) > 0;
   const rowFields = (line: Line): (keyof Line)[] => ["quantity", "unit_price", "markup_percent",
     line.category === "PAINT" ? "paint_hours" : "labor_hours", line.category === "PAINT" ? "paint_rate" : "labor_rate", "vat_rate"];
   const legacyFields = (line: Line): (keyof Line)[] => (line.category === "PAINT"
@@ -555,7 +556,7 @@ function EstimateEditor({ id, summary, onClose, onChanged }: { id: string; summa
             {rowFields(line).map((field) => (
               <label key={field} className={`line-field${priced[index].missing.has(field as never) ? " missing" : ""}${field === "markup_percent" ? " internal" : ""}`} title={field === "markup_percent" ? t("Ricarico sul costo del ricambio: solo per l’officina, non compare nel preventivo del cliente.") : undefined}>
                 <small>{t(field === "paint_hours" ? "Ore" : field === "unit_price" ? "Prezzo unit." : fieldLabels[field] || String(field))}</small>
-                <input aria-label={t(field === "paint_hours" ? "Ore" : field === "unit_price" ? "Prezzo unit." : fieldLabels[field] || String(field))} type="number" inputMode="decimal" min="0" step="0.01" disabled={locked} value={line[field] || ""} onChange={(e) => update(index, { [field]: e.target.value } as Partial<Line>)} />
+                <input aria-label={t(field === "paint_hours" ? "Ore" : field === "unit_price" ? "Prezzo unit." : fieldLabels[field] || String(field))} type="number" inputMode="decimal" min="0" step="0.01" disabled={locked || (!usesLabor(line) && ["labor_hours", "labor_rate", "paint_hours", "paint_rate"].includes(field))} placeholder="—" value={!usesLabor(line) && ["labor_hours", "labor_rate", "paint_hours", "paint_rate"].includes(field) ? "" : line[field] || ""} onChange={(e) => update(index, { [field]: e.target.value } as Partial<Line>)} />
               </label>
             ))}
             <span className="line-net">
@@ -591,7 +592,7 @@ function EstimateEditor({ id, summary, onClose, onChanged }: { id: string; summa
           </div>
         )}
       </div>
-      {!locked && <button className="secondary add-line" onClick={() => setLines((previous) => [...previous, blankLine(rates)])}>{t("+ Riga")}</button>}
+      {!locked && <button className="secondary add-line" onClick={() => setLines((previous) => [...previous, blankLine()])}>{t("+ Riga")}</button>}
     </section>
   );
 }
