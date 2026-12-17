@@ -74,6 +74,7 @@ class Diagnosis(Base, UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin):
     fuel_level: Mapped[int | None] = mapped_column()
     complaint: Mapped[str | None] = mapped_column(Text)
     findings: Mapped[str | None] = mapped_column(Text)
+    parts_request: Mapped[str | None] = mapped_column(Text)
     urgency: Mapped[str] = mapped_column(String(12), nullable=False, default="NORMAL")
     labor_hours: Mapped[Decimal] = mapped_column(Numeric(8, 2), nullable=False, default=0)
     status: Mapped[DiagnosisStatus] = mapped_column(Enum(DiagnosisStatus, name="diagnosis_status"), nullable=False, default=DiagnosisStatus.SENT)
