@@ -1,3 +1,4 @@
+from pydantic import SecretStr
 from decimal import Decimal
 
 from test_costs import make_case
@@ -116,12 +117,12 @@ def test_barcode_lookup_tools_and_photo_reading(client, monkeypatch):
     assert c.put(f"/api/v1/inventory/items/{chiave['id']}", json={**chiave, "condition": "DA_RIPARARE"}).json()["condition"] == "DA_RIPARARE"
 
     # Without the API key the photo is still kept, nothing is read.
-    monkeypatch.setattr(get_settings(), "anthropic_api_key", None)
+    monkeypatch.setattr(get_settings(), "openai_api_key", None)
     plain = c.post("/api/v1/inventory/read-photo", json={"image": photo_b64()}).json()
     assert plain["values"] is None and plain["photo"].startswith("data:image/jpeg;base64,")
     assert c.post("/api/v1/inventory/read-photo", json={"image": "x" * 200}).status_code == 422
 
-    monkeypatch.setattr(get_settings(), "anthropic_api_key", "test")
+    monkeypatch.setattr(get_settings(), "openai_api_key", SecretStr("test"))
     monkeypatch.setattr(stock_photo, "read_article", lambda jpeg: {"name": "Filtro aria", "brand": "Mann", "code": "C 25 114",
                         "barcode": "4011558", "serial_number": None, "category": "RICAMBIO", "unit": "PZ"})
     read = c.post("/api/v1/inventory/read-photo", json={"image": "data:image/jpeg;base64," + photo_b64()}).json()
@@ -134,7 +135,7 @@ def test_photo_recognition_returns_visual_basis_without_saving_an_article(client
     from app.core.config import get_settings
     from app.services import stock_photo
     c, _, _ = client
-    monkeypatch.setattr(get_settings(), "anthropic_api_key", "test-only")
+    monkeypatch.setattr(get_settings(), "openai_api_key", SecretStr("test-only"))
     monkeypatch.setattr(stock_photo, "read_article", lambda jpeg: {
         "name":"Lampadine", "brand":None, "code":None, "barcode":None, "serial_number":None,
         "category":"RICAMBIO", "unit":"PZ", "recognition_basis":"VISUAL"})
@@ -150,17 +151,21 @@ def test_photo_recognition_returns_visual_basis_without_saving_an_article(client
 
 def test_photo_service_drops_uncertain_names_and_keeps_only_supported_fields(monkeypatch):
     import json
-    import anthropic
-    from types import SimpleNamespace
+    import httpx
     from app.core.config import get_settings
     from app.services import stock_photo
-    monkeypatch.setattr(get_settings(), "anthropic_api_key", "test-only")
+    monkeypatch.setattr(get_settings(), "openai_api_key", SecretStr("test-only"))
     result = {"is_article":True, "recognition_basis":"UNCERTAIN", "name":"Unknown exact part", "brand":" BOSCH ", "code":None,
               "barcode":None, "serial_number":None, "category":"RICAMBIO", "unit":"PZ"}
-    def create(**kwargs):
-        assert "VISUAL" in kwargs["messages"][0]["content"][1]["text"]
-        return SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text=json.dumps(result))])
-    monkeypatch.setattr(anthropic, "Anthropic", lambda **kwargs: SimpleNamespace(messages=SimpleNamespace(create=create)))
+    def post(url, **kwargs):
+        request = kwargs["json"]
+        assert url == "https://api.openai.com/v1/responses"
+        assert request["model"] == "gpt-6-luna" and request["store"] is False
+        assert request["reasoning"] == {"effort":"none"}
+        assert "VISUAL" in request["input"][0]["content"][0]["text"]
+        assert request["text"]["format"]["strict"] is True
+        return httpx.Response(200, request=httpx.Request("POST", url), json={"status":"completed", "output":[{"type":"message","content":[{"type":"output_text","text":json.dumps(result)}]}]})
+    monkeypatch.setattr(httpx, "post", post)
     values = stock_photo.read_article(b"test-image-no-network")
     assert values["name"] is None and values["brand"] == "BOSCH"
     assert values["recognition_basis"] == "UNCERTAIN"
@@ -168,3 +173,45 @@ def test_photo_service_drops_uncertain_names_and_keeps_only_supported_fields(mon
     values = stock_photo.read_article(b"test-image-no-network")
     assert values["name"] == "Filtro carburante" and values["code"] == "PUR-PF2024"
     assert values["barcode"] == "5901655240344"
+
+
+def test_known_barcode_reuses_existing_photo_without_ai_or_new_stock(client, monkeypatch):
+    from app.services import stock_photo
+    c, _, _ = client
+    saved = item(c, barcode="4047026097979", name="Pastiglie", quantity="3")
+    def no_ai(*args, **kwargs):
+        raise AssertionError("Known stock must not call AI")
+    monkeypatch.setattr(stock_photo, "read_article", no_ai)
+    response = c.post("/api/v1/inventory/read-photo", json={"image":photo_b64(), "barcode":"4047026097979"})
+    assert response.status_code == 200
+    result = response.json()
+    assert result["existing_item"]["id"] == saved["id"]
+    assert result["photo"] == (saved.get("photo") or "")
+    stock = c.get("/api/v1/inventory").json()["items"]
+    assert len(stock) == 1 and stock[0]["quantity"] == "3"
+
+
+def test_unknown_barcode_survives_without_openai_configuration(client, monkeypatch):
+    from app.core.config import get_settings
+    c, _, _ = client
+    monkeypatch.setattr(get_settings(), "openai_api_key", None)
+    result = c.post("/api/v1/inventory/read-photo", json={"image":photo_b64(), "barcode":"5901655240344"}).json()
+    assert result["values"] == {"barcode":"5901655240344"}
+    assert result["photo"].startswith("data:image/jpeg;base64,") and "OpenAI" in result["message"]
+
+
+def test_openai_bad_responses_do_not_produce_article_guesses(monkeypatch):
+    import httpx
+    import pytest
+    from app.core.config import get_settings
+    from app.services import stock_photo
+    from app.services.libretto import LibrettoError
+    monkeypatch.setattr(get_settings(), "openai_api_key", SecretStr("test-only"))
+    for payload in [{"status":"incomplete"}, {"status":"completed", "output":[{"content":[{"type":"refusal"}]}]},
+                    {"status":"completed", "output":[{"content":[{"type":"output_text", "text":"not json"}]}]}]:
+        monkeypatch.setattr(httpx, "post", lambda *a, **k: httpx.Response(200, request=httpx.Request("POST", "https://api.openai.com/v1/responses"), json=payload))
+        with pytest.raises(LibrettoError):
+            stock_photo.read_article(b"test-no-network")
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: httpx.Response(429, request=httpx.Request("POST", "https://api.openai.com/v1/responses")))
+    with pytest.raises(LibrettoError, match="Limite o credito OpenAI"):
+        stock_photo.read_article(b"test-no-network")

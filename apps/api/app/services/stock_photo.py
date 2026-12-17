@@ -1,7 +1,7 @@
-"""Reading the label or box of a part, material or tool with Claude, to fill a Magazzino article.
+"""Reading the label or box of a part, material or tool with OpenAI, to fill a Magazzino article.
 
 The name may describe a clearly visible object. Identifiers must be legible on the label, never guessed.
-The workshop checks the values before saving. Uses the same key and model as the libretto reading.
+The workshop checks the values before saving. Uses a dedicated economical OpenAI vision model.
 """
 import base64
 import io
@@ -81,44 +81,55 @@ def _clean(field: str, value) -> str | None:
     return text[:120]
 
 
+def is_configured() -> bool:
+    key = get_settings().openai_api_key
+    return bool(key and key.get_secret_value().strip())
+
+
 def read_article(jpeg: bytes) -> dict:
-    """Returns {field: value or None}. Raises LibrettoError with an Italian message."""
-    import anthropic
+    """One short structured OpenAI request. Never retries automatically or stores originals."""
+    import httpx
 
     settings = get_settings()
-    if not settings.anthropic_api_key:
-        raise LibrettoError("Lettura foto non configurata: manca la chiave API.", 503)
-    client = anthropic.Anthropic(api_key=settings.anthropic_api_key, timeout=90, max_retries=2)
+    if not is_configured():
+        raise LibrettoError("Configura OpenAI per riconoscere gli articoli nuovi. Puoi compilare i dati a mano.", 503)
     try:
-        response = client.messages.create(
-            model=settings.libretto_model,
-            max_tokens=3000,
-            output_config={"effort": "low", "format": {"type": "json_schema", "schema": SCHEMA}},
-            messages=[{"role": "user", "content": [
-                {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
-                                             "data": base64.standard_b64encode(jpeg).decode()}},
-                {"type": "text", "text": PROMPT},
-            ]}],
+        response = httpx.post(
+            "https://api.openai.com/v1/responses",
+            headers={"Authorization": "Bearer " + settings.openai_api_key.get_secret_value()},
+            timeout=30,
+            json={
+                "model": settings.inventory_vision_model, "store": False,
+                "reasoning": {"effort": "none"}, "max_output_tokens": 600,
+                "text": {"format": {"type": "json_schema", "name": "inventory_article", "schema": SCHEMA, "strict": True}},
+                "input": [{"role": "user", "content": [
+                    {"type": "input_text", "text": PROMPT},
+                    {"type": "input_image", "image_url": "data:image/jpeg;base64," + base64.standard_b64encode(jpeg).decode(), "detail": "high"},
+                ]}],
+            },
         )
-    except anthropic.AuthenticationError as exc:
-        logger.warning("Stock photo: API key refused: %s", exc)
-        raise LibrettoError("La chiave API per la lettura delle foto non è valida.") from exc
-    except anthropic.RateLimitError as exc:
-        raise LibrettoError("Troppe letture in poco tempo: riprova tra un minuto.") from exc
-    except anthropic.APIStatusError as exc:
-        logger.warning("Stock photo: API error %s: %s", exc.status_code, exc)
-        if "credit" in str(exc).lower() or "billing" in str(exc).lower():
-            raise LibrettoError("Credito API esaurito per la lettura delle foto.") from exc
-        raise LibrettoError("Servizio di lettura non disponibile: riprova più tardi.") from exc
-    except anthropic.APIConnectionError as exc:
-        raise LibrettoError("Servizio di lettura non raggiungibile: riprova più tardi.") from exc
-
-    if response.stop_reason in ("refusal", "max_tokens"):
-        raise LibrettoError("Lettura non riuscita: riprova con un'altra foto.", 422)
-    text = next((block.text for block in response.content if block.type == "text"), "")
+        response.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        code = exc.response.status_code
+        if code in (401, 403):
+            raise LibrettoError("Chiave OpenAI non valida o non autorizzata.") from exc
+        if code == 429:
+            raise LibrettoError("Limite o credito OpenAI raggiunto: riprova più tardi.") from exc
+        raise LibrettoError("Riconoscimento OpenAI non disponibile: compila i dati a mano o riprova.") from exc
+    except httpx.RequestError as exc:
+        raise LibrettoError("Riconoscimento OpenAI non raggiungibile: compila i dati a mano o riprova.") from exc
     try:
+        data = response.json()
+        if data.get("status") != "completed":
+            raise ValueError("Incomplete response")
+        content = [part for item in data.get("output", []) for part in item.get("content", [])]
+        if any(part.get("type") == "refusal" for part in content):
+            raise ValueError("Refusal")
+        text = "".join(part.get("text", "") for part in content if part.get("type") == "output_text")
         result = json.loads(text)
-    except json.JSONDecodeError as exc:
+        if not isinstance(result, dict):
+            raise ValueError("Invalid object")
+    except (ValueError, TypeError) as exc:
         raise LibrettoError("Lettura non riuscita: riprova con una foto più nitida.", 422) from exc
     if not result.get("is_article"):
         raise LibrettoError("Nella foto non si vede un articolo: inquadra l'etichetta.", 422)
