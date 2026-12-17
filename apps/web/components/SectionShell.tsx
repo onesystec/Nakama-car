@@ -13,10 +13,10 @@ export function goBack() {
   else window.location.assign("/");
 }
 
-export function SectionShell({ title, eyebrow, children, actions }: { title: string; eyebrow?: string; children: ReactNode; actions?: ReactNode }) {
+export function SectionShell({ title, eyebrow, children, actions, className }: { className?: string; title: string; eyebrow?: string; children: ReactNode; actions?: ReactNode }) {
   const { t } = useLanguage();
   return (
-    <main className="app-shell nakama-theme">
+    <main className={`app-shell nakama-theme ${className || ""}`}>
       <AppSidebar />
       <section className="workspace">
         <header className="topbar nakama-topbar">

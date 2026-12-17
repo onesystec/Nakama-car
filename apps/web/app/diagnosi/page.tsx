@@ -326,10 +326,10 @@ export default function DiagnosiPage() {
 
   const customerName = (c: Customer) => c.company_name || [c.first_name, c.last_name].filter(Boolean).join(" ") || t("Cliente");
 
-  if (!signedIn) return <SectionShell title="Diagnosi" eyebrow="OFFICINA"><div className="empty-state"><a href="/login">{t("Accedi")}</a></div></SectionShell>;
+  if (!signedIn) return <SectionShell title="Diagnosi" eyebrow="OFFICINA" className="diagnosis-page"><div className="empty-state"><a href="/login">{t("Accedi")}</a></div></SectionShell>;
 
   return (
-    <SectionShell title="Diagnosi" eyebrow="OFFICINA">
+    <SectionShell title="Diagnosi" eyebrow="OFFICINA" className="diagnosis-page">
       <form className="panel diagnosis-form" onSubmit={send}>
         <div className="panel-head"><div>
           <h2>{editing ? t("Modifica diagnosi") : t("Nuova diagnosi rapida")}</h2>
@@ -385,10 +385,10 @@ export default function DiagnosiPage() {
             </div>
           )}
           {!(known?.make && known?.model) && <>
-            <label>{t("Marca")}<input value={form.make} maxLength={120} placeholder="Fiat, Iveco…" onChange={(e) => setForm({ ...form, make: e.target.value })} /></label>
-            <label>{t("Modello")}<input value={form.model} maxLength={120} placeholder="Ducato, Daily…" onChange={(e) => setForm({ ...form, model: e.target.value })} /></label>
+            <label className="vehicle-field">{t("Marca")}<input value={form.make} maxLength={120} placeholder="Fiat, Iveco…" onChange={(e) => setForm({ ...form, make: e.target.value })} /></label>
+            <label className="vehicle-field">{t("Modello")}<input value={form.model} maxLength={120} placeholder="Ducato, Daily…" onChange={(e) => setForm({ ...form, model: e.target.value })} /></label>
           </>}
-          <label>{t("Km")}<input inputMode="numeric" value={form.mileage} onChange={(e) => setForm({ ...form, mileage: e.target.value.replace(/\D/g, "") })} /></label>
+          <label className="mileage-field">{t("Km")}<input inputMode="numeric" value={form.mileage} onChange={(e) => setForm({ ...form, mileage: e.target.value.replace(/\D/g, "") })} /></label>
           {!area && (
             <div className="chip-field"><span>{t("Tipo di lavoro")}</span>
               <div className="choice-chips">
