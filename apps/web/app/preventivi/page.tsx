@@ -347,10 +347,10 @@ function EstimateEditor({ id, summary, onClose, onChanged }: { id: string; summa
   const allowedCategories = categories.filter((category) => workType === "MECHANICAL"
     ? !["BODY_LABOR", "PAINT"].includes(category)
     : !["MECHANICAL_LABOR", "DIAGNOSTIC", "ELECTRICAL"].includes(category));
-  const rowFields = (line: Line): (keyof Line)[] => ["quantity", "unit_price", "markup_percent", "discount_percent",
+  const rowFields = (line: Line): (keyof Line)[] => ["quantity", "unit_price", "markup_percent",
     line.category === "PAINT" ? "paint_hours" : "labor_hours", line.category === "PAINT" ? "paint_rate" : "labor_rate", "vat_rate"];
   const legacyFields = (line: Line): (keyof Line)[] => (line.category === "PAINT"
-    ? ["labor_hours", "materials"] as const : ["paint_hours", "materials"] as const).filter((field) => Number(line[field]) > 0);
+    ? ["labor_hours", "materials", "discount_percent"] as const : ["paint_hours", "materials", "discount_percent"] as const).filter((field) => Number(line[field]) > 0);
 
 
   async function discardDraft() {
@@ -541,7 +541,7 @@ function EstimateEditor({ id, summary, onClose, onChanged }: { id: string; summa
       <p className="hint"><strong>{t(workType === "MECHANICAL" ? "Meccanica" : "Carrozzeria")}</strong></p>
       <div className="line-editor separated" role="table" aria-label={t("Righe del preventivo")}>
         <div className="line-row head" role="row">
-          <span>{t("Tipo")}</span><span>{t("Descrizione")}</span><span>{t("Q.tà")}</span><span>{t("Prezzo unit.")}</span><span title={t("Ricarico sul costo del ricambio: solo per l’officina, non compare nel preventivo del cliente.")}className="internal-head">{t("Ricarico %")}</span><span>{t("Sconto %")}</span>
+          <span>{t("Tipo")}</span><span>{t("Descrizione")}</span><span>{t("Q.tà")}</span><span>{t("Prezzo unit.")}</span><span title={t("Ricarico sul costo del ricambio: solo per l’officina, non compare nel preventivo del cliente.")}className="internal-head">{t("Ricarico %")}</span>
           <span>{t("Ore")}</span><span>{t("€/h")}</span><span>{t("IVA %")}</span><span className="num">{t("Imponibile")}</span><span className="num">{t("Totale")}</span><span />
         </div>
         {lines.length === 0 && <div className="empty-state">{t("Nessuna riga.")}</div>}
