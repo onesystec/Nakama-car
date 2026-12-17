@@ -400,6 +400,11 @@ export default function DiagnosiPage() {
           </div>
           <label className="span-all">{t("Problema segnalato")}<textarea rows={2} value={form.complaint} onChange={(e) => setForm({ ...form, complaint: e.target.value })} placeholder={t("Es. rumore in frenata, spia motore accesa…")} /></label>
           <label className="span-all">{t("Diagnosi")}<textarea rows={3} value={form.findings} onChange={(e) => setForm({ ...form, findings: e.target.value })} placeholder={t("Cosa hai trovato e cosa va fatto")} /></label>
+          <label className="span-all">{t("Richiesta ricambi")}
+            <textarea rows={3} maxLength={8000} value={form.parts_request}
+              onChange={(e) => setForm({ ...form, parts_request: e.target.value })}
+              placeholder={t("Scrivi i ricambi necessari e le quantità")} />
+          </label>
         </div>
 
         <FuelGauge value={form.fuel_level} onChange={(fuel_level) => setForm((current) => ({ ...current, fuel_level }))} />
@@ -420,12 +425,6 @@ export default function DiagnosiPage() {
           {[1, 2, 4].map((value) => <button type="button" key={value} className="ghost" onClick={() => hours(value)}>+{value} h</button>)}
           {form.labor_hours > 0 && <button type="button" className="ghost" onClick={() => setForm({ ...form, labor_hours: 0 })}>{t("Azzera")}</button>}
         </div>
-
-        <label>{t("Richiesta ricambi")}
-          <textarea rows={3} maxLength={8000} value={form.parts_request}
-            onChange={(e) => setForm({ ...form, parts_request: e.target.value })}
-            placeholder={t("Scrivi i ricambi necessari e le quantità")} />
-        </label>
 
         <div className="diagnosis-lines">
           {lines.map((line, index) => (
