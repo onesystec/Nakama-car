@@ -2716,15 +2716,16 @@ a.status-chip { text-decoration: none; }
   .diagnosis-page .topbar-title .eyebrow { font-size: 9px; margin-bottom: 3px; }
   .diagnosis-page .topbar-title .back-button { padding: 8px 0; font-size: 13px; }
   .diagnosis-page .top-actions:empty { display: none; }
-  .diagnosis-page .diagnosis-form { padding: 14px; gap: 14px; border-radius: 12px; }
-  .diagnosis-page .diagnosis-form .panel-head { margin: 0; padding: 0 0 10px; }
+  .diagnosis-page .diagnosis-form { padding: 10px; gap: 6px; border-radius: 12px; }
+  .diagnosis-page .diagnosis-form .panel-head { margin: 0; padding: 0 0 6px; }
   .diagnosis-page .diagnosis-form .panel-head h2 { font-size: 16px; }
-  .diagnosis-page .diagnosis-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .diagnosis-page .diagnosis-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
   .diagnosis-page .diagnosis-grid > * { min-width: 0; }
-  .diagnosis-page .diagnosis-grid label, .diagnosis-page .chip-field { gap: 6px; font-size: 12px; }
-  .diagnosis-page .mileage-field, .diagnosis-page .chip-field { grid-column: 1 / -1; }
+  .diagnosis-page .diagnosis-grid label, .diagnosis-page .chip-field { gap: 3px; font-size: 12px; }
+  .diagnosis-page .chip-field { grid-column: 1 / -1; }
   .diagnosis-page .diagnosis-form input:not([type="range"]), .diagnosis-page .diagnosis-form textarea { font-size: 16px; padding: 10px; min-height: 44px; }
-  .diagnosis-page .diagnosis-checkin-row { grid-template-columns: 108px minmax(0, 1fr) 40px; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+  .diagnosis-page .diagnosis-form textarea { height: 52px; min-height: 52px; resize: vertical; }
+  .diagnosis-page .diagnosis-checkin-row { grid-template-columns: 108px minmax(0, 1fr) 40px; gap: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
   .diagnosis-page .diagnosis-checkin-row .plate-field input { font: 800 17px ui-monospace, monospace; letter-spacing: .03em; padding: 10px 6px; }
   .diagnosis-page .diagnosis-checkin-row .fuel-gauge-head { min-height: 18px; font-size: 11px; }
   .diagnosis-page .diagnosis-checkin-row .fuel-gauge-head strong { font-size: 10px; }
@@ -2732,11 +2733,10 @@ a.status-chip { text-decoration: none; }
   .diagnosis-page .checkin-add { margin-top: 23px; height: 44px; }
   .diagnosis-page .chip-field .choice-chips { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
   .diagnosis-page .chip-field .choice-chips button { min-width: 0; min-height: 44px; padding: 0 8px; font-size: 13px; }
-  .diagnosis-page .hours-stepper { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 12px; }
-  .diagnosis-page .hours-stepper > span { grid-column: 1 / -1; margin: 0; font-size: 13px; }
+  .diagnosis-page .hours-stepper { display: grid; grid-template-columns: minmax(0, 1fr) 44px 52px 44px; align-items: center; gap: 4px; padding: 6px; }
+  .diagnosis-page .hours-stepper > span { margin: 0; font-size: 12px; }
   .diagnosis-page .hours-stepper strong { min-width: 0; font-size: 20px; }
   .diagnosis-page .hours-stepper > button:not(.ghost) { width: 100%; height: 44px; }
-  .diagnosis-page .hours-stepper .ghost { min-height: 40px; }
   .diagnosis-page .record-form-actions { display: flex; flex-wrap: wrap; gap: 8px; }
   .diagnosis-page .record-form-actions .big-action { min-width: 0; width: 100%; min-height: 48px; font-size: 15px; }
   .diagnosis-page .list-panel .panel-head { gap: 10px; padding: 14px; }
@@ -2745,6 +2745,6 @@ a.status-chip { text-decoration: none; }
 }
 @media (max-width: 350px) {
   .diagnosis-page .diagnosis-checkin-row { grid-template-columns: 98px minmax(0, 1fr) 38px; gap: 6px; }
-  .diagnosis-page .diagnosis-form { padding: 12px; }
+  .diagnosis-page .diagnosis-form { padding: 10px; }
   .diagnosis-page .diagnosis-checkin-row .plate-field input { font-size: 16px; }
 }

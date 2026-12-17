@@ -417,8 +417,6 @@ export default function DiagnosiPage() {
             <button type="button" onClick={() => hours(-0.5)} aria-label="-0,5">−</button>
             <strong>{form.labor_hours.toLocaleString("it-IT")} h</strong>
             <button type="button" onClick={() => hours(0.5)} aria-label="+0,5">＋</button>
-            {[1, 2, 4].map((value) => <button type="button" key={value} className="ghost" onClick={() => hours(value)}>+{value} h</button>)}
-            {form.labor_hours > 0 && <button type="button" className="ghost" onClick={() => setForm({ ...form, labor_hours: 0 })}>{t("Azzera")}</button>}
           </div>
         </div>
 
