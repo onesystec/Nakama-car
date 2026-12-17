@@ -56,6 +56,8 @@ class Settings(BaseSettings):
     car_image_monthly_limit: int = 500
 
     # Reading the photo of the libretto (carta di circolazione) with Claude. Empty key = button off.
+    openai_api_key: SecretStr | None = None
+    inventory_vision_model: str = "gpt-6-luna"
     anthropic_api_key: str | None = None
     libretto_model: str = "claude-opus-5-5"
     libretto_monthly_limit: int = 300
@@ -84,6 +86,7 @@ def strip_external_services(settings: "Settings") -> None:
     settings.targa_api_username = None
     settings.car_image_api_key = None
     settings.anthropic_api_key = None
+    settings.openai_api_key = None
     settings.s3_bucket = settings.s3_access_key_id = settings.s3_secret_access_key = None
     settings.datev_tenants = {}
 

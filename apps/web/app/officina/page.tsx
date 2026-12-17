@@ -128,6 +128,31 @@ export default function OfficinaPage() {
     return true;
   }
 
+  async function finish(item: Job) {
+    if (busy) return;
+    const missing = item.tasks.filter((task) => task.status !== "DONE");
+    if (!item.tasks.length || missing.length) {
+      setError(t("Completa tutti i lavori prima di finalizzare") + (missing.length ? ": " + missing.map((task) => t(task.description)).join(", ") : "."));
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    if (!window.confirm(t("Finalizzare il lavoro? Il veicolo sarà pronto per la consegna."))) return;
+    setBusy(item.work_order_id); setError(""); setNotice("");
+    try {
+      const response = await apiFetch(`/my-work/orders/${item.work_order_id}/finish`, { method: "POST" });
+      if (!response.ok) {
+        const failure = await response.json().catch(() => null);
+        const detail = failure?.detail;
+        setError(t(typeof detail === "string" ? detail : detail?.message || "Impossibile finalizzare il lavoro.") + (detail?.missing_steps?.length ? ": " + detail.missing_steps.map((step: string) => t(step)).join(", ") : ""));
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
+      setNotice(t("Lavoro finalizzato. Veicolo pronto per la consegna."));
+      await load();
+    } catch { setError(t("Impossibile finalizzare il lavoro.")); }
+    finally { setBusy(null); }
+  }
+
   async function deliver(item: Job) {
     if (busy) return;
     const missing = item.total - item.done;
@@ -165,18 +190,19 @@ export default function OfficinaPage() {
   );
 
   const allAreas = !data?.work_area;
-  const title = allAreas ? "Lavori in corso" : "Il mio lavoro";
+  const title = "Lavoro";
   const job = data?.jobs.find((item) => item.work_order_id === openId) || null;
 
-  if (!signedIn) return <SectionShell title={title} eyebrow="OFFICINA"><div className="empty-state"><a href="/login">{t("Accedi")}</a></div></SectionShell>;
+  if (!signedIn) return <SectionShell title={title} className="my-work-page"><div className="empty-state"><a href="/login">{t("Accedi")}</a></div></SectionShell>;
 
   const card = (item: Job) => {
-    const finished = item.total > 0 && item.done === item.total;
+    const finished = item.status === "READY";
     return (
       <div key={item.work_order_id} className="job-card-wrap">
       <button type="button" className={`job-card${item.priority === "HIGH" ? " urgent" : ""}${item.is_new ? " fresh" : ""}${finished ? " finished" : ""}`} onClick={() => open(item.work_order_id)}>
         {item.is_new && <span className="new-tag">{t("NUOVO · da iniziare")}</span>}
         {finished && <span className="new-tag done-tag">✔ {t("Tutto fatto · da consegnare")}</span>}
+        {!finished && item.total > 0 && item.done === item.total && <span className="new-tag">{t("Da finalizzare")}</span>}
         <strong className="reg-plate">{item.plate}</strong>
         <span className="job-vehicle">{item.vehicle || t("Veicolo")}</span>
         <small>{item.customer_name} · {t(areaNames[item.work_type] || item.work_type)}</small>
@@ -195,14 +221,13 @@ export default function OfficinaPage() {
   return (
     <SectionShell
       title={title}
-      eyebrow={data?.work_area ? `OFFICINA · ${t(areaNames[data.work_area]).toUpperCase()}` : "OFFICINA · MECCANICA E CARROZZERIA"}
-      actions={!isManager && <a className="primary link-button" href="/diagnosi">✚ {t("Nuova diagnosi")}</a>}
+      className="my-work-page"
     >
       {!job && <WorkViews current="/officina" />}
       {error && <div className="record-error" role="alert">{t(error)}</div>}
       {notice && <p role="status">{notice}</p>}
       {!data ? <div className="empty-state">{t("Caricamento…")}</div> : job ? (
-        <JobDetail job={job} busy={busy} onBack={() => open(null)} onToggle={toggle} onSaveNote={saveNote} actions={officeActions(job)} onTake={isManager ? undefined : () => take(job)} />
+        <JobDetail job={job} busy={busy} onBack={() => open(null)} onToggle={toggle} onSaveNote={saveNote} actions={<>{job.status === "READY" ? <p role="status">✓ {t("Lavoro finalizzato. Veicolo pronto per la consegna.")}</p> : (job.mine || isManager) && <button type="button" className="primary big-action" disabled={!!busy} onClick={() => finish(job)}>{t("Finalizza lavoro")}</button>}{officeActions(job)}</>} onTake={isManager ? undefined : () => take(job)} />
       ) : (
         <>
           {data.new_jobs > 0 && (
@@ -352,12 +377,12 @@ function JobDetail({ job, busy, onBack, onToggle, onSaveNote, actions, onTake }:
       {items.length > 0 && (
         <>
           <h3 className="task-group-title">⚙️ {t("Ricambi e interventi approvati")}</h3>
-          <div className="task-buttons">{items.map((task) => <TaskButton key={task.id} task={task} busy={busy === task.id} onToggle={() => onToggle(job, task)} onSaveNote={(note) => onSaveNote(job, task, note)} />)}</div>
+          <div className="task-buttons">{items.map((task) => <TaskButton key={task.id} task={task} busy={busy === task.id || job.status === "READY"} onToggle={() => onToggle(job, task)} onSaveNote={(note) => onSaveNote(job, task, note)} />)}</div>
         </>
       )}
       <h3 className="task-group-title">🧰 {t("Fasi di lavoro")}</h3>
       <div className="task-buttons">
-        {steps.map((task) => <TaskButton key={task.id} task={task} busy={busy === task.id} onToggle={() => onToggle(job, task)} onSaveNote={(note) => onSaveNote(job, task, note)} />)}
+        {steps.map((task) => <TaskButton key={task.id} task={task} busy={busy === task.id || job.status === "READY"} onToggle={() => onToggle(job, task)} onSaveNote={(note) => onSaveNote(job, task, note)} />)}
         {job.tasks.length === 0 && <div className="empty-state">{t("Nessun lavoro della tua area su questo veicolo.")}</div>}
       </div>
       <a className="secondary link-button" href={`/diagnosi?targa=${encodeURIComponent(job.plate)}`}>✚ {t("Segnala un lavoro in più (diagnosi)")}</a>

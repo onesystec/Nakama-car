@@ -989,6 +989,11 @@ html[data-theme="dark"], html[data-theme="dark"] body { background: #0b1725; col
 .estimate-editor .panel-head p { font-size: 12px; }
 .line-editor { overflow-x: auto; margin-top: 12px; border: 1px solid var(--line); border-radius: 10px; }
 .line-row { display: grid; grid-template-columns: 140px minmax(200px, 2fr) repeat(9, minmax(66px, .6fr)) 100px 110px 150px; gap: 6px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--line); min-width: 1400px; font-size: 12px; }
+.line-editor.separated .line-row { grid-template-columns: 140px minmax(200px, 2fr) repeat(6, minmax(66px, .6fr)) 100px 110px 150px; min-width: 1160px; }
+.line-editor.separated .line-row.estimate-sum .sum-label { grid-column: 1 / span 8; }
+.legacy-line-costs { grid-column: 1 / -1; padding: 8px; background: var(--soft); }
+.legacy-line-costs summary { cursor: pointer; }
+.legacy-line-costs label { display: inline-grid; gap: 4px; max-width: 180px; margin: 8px; }
 .line-row:last-child { border-bottom: 0; }
 .line-row.head { background: #f8f9fa; color: #7d8289; font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
 .line-row input, .line-row select { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 7px; font: inherit; background: var(--panel); color: inherit; }
@@ -1592,6 +1597,8 @@ body:has(.modal-backdrop) .chat-bubble-fab, body:has(.modal-backdrop) .chat-bubb
   .data-table .table-actions button, .data-table .table-actions a { min-height: 40px; }
   .line-editor { overflow-x: visible; border: 0; }
   .line-row { min-width: 0; grid-template-columns: 1fr 1fr; gap: 8px; border: 1px solid var(--line); border-radius: 12px; margin-bottom: 10px; padding: 10px; font-size: 14px; }
+  .line-editor.separated .line-row { min-width: 0; grid-template-columns: 1fr 1fr; }
+  .line-editor.separated .line-row.estimate-sum .sum-label { grid-column: 1 / -1; }
   .line-row.head { display: none; }
   .line-row > select, .line-row > input { grid-column: 1 / -1; }
   .line-field small { display: block; font-size: 11px; color: #62666d; margin-bottom: 2px; }
@@ -1843,6 +1850,27 @@ body:has(.modal-backdrop) .chat-bubble-fab, body:has(.modal-backdrop) .chat-bubb
 .checkin-gallery { justify-self: center; background: none; border: 0; cursor: pointer; font: inherit; font-size: 13px; padding: 4px; }
 .checkin-old-app { margin: 0; padding: 10px 12px; border-radius: 10px; background: #fff6e0; color: #6b4a00; }
 [data-theme="dark"] .checkin-old-app { background: #3a3312; color: #f3e6a6; }
+
+/* Plate, fuel and a single photo action form one compact arrival row. */
+.diagnosis-checkin-row { display: grid; grid-template-columns: 160px minmax(150px, 240px) max-content; gap: 18px; align-items: start; }
+.diagnosis-checkin-row > * { min-width: 0; }
+.diagnosis-checkin-row .fuel-gauge { padding: 0; gap: 3px; border-radius: 0; background: none; }
+.diagnosis-checkin-row .fuel-gauge-head { font-size: 13px; gap: 6px; flex-wrap: wrap; }
+.diagnosis-checkin-row .fuel-gauge-head span { font-weight: 400; }
+.fuel-endpoints { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
+.fuel-endpoints button { padding: 0 4px; min-height: 20px; font-size: 11px; }
+.checkin-photos.compact { display: contents; }
+.checkin-add { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 40px; height: 40px; margin-top: 24px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
+.checkin-add:hover { background: var(--soft); }
+.checkin-photos.compact :is(.checkin-grid, .checkin-old-app) { grid-column: 1 / -1; }
+.checkin-photos.compact .checkin-grid { grid-template-columns: repeat(auto-fill, minmax(80px, 100px)); }
+@media (max-width: 600px) {
+  .diagnosis-checkin-row { grid-template-columns: 112px minmax(0, 1fr) 40px; gap: 10px; }
+  .diagnosis-checkin-row .plate-field input { font-size: 18px; letter-spacing: .03em; padding: 10px 6px; }
+  .diagnosis-checkin-row .fuel-gauge-head { font-size: 11px; }
+  .checkin-add-label { display: none; }
+  .checkin-add { padding: 6px; }
+}
 
 /* Customer fleet profile: vehicles by plate with jobs to do and done */
 .record-fleet { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 16px; }
@@ -2677,4 +2705,73 @@ a.status-chip { text-decoration: none; }
 @media (max-width: 900px) {
   .stock-photo > img, .stock-photo > i { width: 76px; height: 76px; }
   .costs-page .data-table.stock-items > .c-main.stock-name small { display: block; margin: 2px 0 0; }
+}
+
+/* Diagnosis: compact mobile sections without squeezing touch controls. */
+@media (max-width: 600px) {
+  .diagnosis-page .workspace { padding: 10px 10px 90px; }
+  .diagnosis-page .topbar.nakama-topbar { margin: -10px -10px 10px; padding: 10px; min-height: 0; gap: 0; }
+  .diagnosis-page .topbar-title { gap: 10px; }
+  .diagnosis-page .topbar-title h1 { font-size: 24px; line-height: 1.15; }
+  .diagnosis-page .topbar-title .eyebrow { font-size: 9px; margin-bottom: 3px; }
+  .diagnosis-page .topbar-title .back-button { padding: 8px 0; font-size: 13px; }
+  .diagnosis-page .top-actions:empty { display: none; }
+  .diagnosis-page .diagnosis-form { padding: 10px; gap: 6px; border-radius: 12px; }
+  .diagnosis-page .diagnosis-form .panel-head { margin: 0; padding: 0 0 6px; }
+  .diagnosis-page .diagnosis-form .panel-head h2 { font-size: 16px; }
+  .diagnosis-page .diagnosis-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .diagnosis-page .diagnosis-grid > * { min-width: 0; }
+  .diagnosis-page .diagnosis-grid label, .diagnosis-page .chip-field { gap: 3px; font-size: 12px; }
+  .diagnosis-page .chip-field { grid-column: 1 / -1; }
+  .diagnosis-page .diagnosis-form input:not([type="range"]), .diagnosis-page .diagnosis-form textarea { font-size: 16px; padding: 10px; min-height: 44px; }
+  .diagnosis-page .diagnosis-form textarea { height: 52px; min-height: 52px; resize: vertical; }
+  .diagnosis-page .diagnosis-checkin-row { grid-template-columns: 108px minmax(0, 1fr) 40px; gap: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  .diagnosis-page .diagnosis-checkin-row .plate-field input { font: 800 17px ui-monospace, monospace; letter-spacing: .03em; padding: 10px 6px; }
+  .diagnosis-page .diagnosis-checkin-row .fuel-gauge-head { min-height: 18px; font-size: 11px; }
+  .diagnosis-page .diagnosis-checkin-row .fuel-gauge-head strong { font-size: 10px; }
+  .diagnosis-page .diagnosis-checkin-row .fuel-gauge input { padding: 0; min-height: 28px; margin: 0; }
+  .diagnosis-page .checkin-add { margin-top: 23px; height: 44px; }
+  .diagnosis-page .chip-field .choice-chips { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+  .diagnosis-page .chip-field .choice-chips button { min-width: 0; min-height: 44px; padding: 0 8px; font-size: 13px; }
+  .diagnosis-page .hours-stepper { display: grid; grid-template-columns: minmax(0, 1fr) 44px 52px 44px; align-items: center; gap: 4px; padding: 6px; }
+  .diagnosis-page .hours-stepper > span { margin: 0; font-size: 12px; }
+  .diagnosis-page .hours-stepper strong { min-width: 0; font-size: 20px; }
+  .diagnosis-page .hours-stepper > button:not(.ghost) { width: 100%; height: 44px; }
+  .diagnosis-page .record-form-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .diagnosis-page .record-form-actions .big-action { min-width: 0; width: 100%; min-height: 48px; font-size: 15px; }
+  .diagnosis-page .list-panel .panel-head { gap: 10px; padding: 14px; }
+  .diagnosis-page .list-panel .choice-chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .diagnosis-page .diagnosis-card { padding: 14px; overflow-wrap: anywhere; }
+}
+@media (max-width: 350px) {
+  .diagnosis-page .diagnosis-checkin-row { grid-template-columns: 98px minmax(0, 1fr) 38px; gap: 6px; }
+  .diagnosis-page .diagnosis-form { padding: 10px; }
+  .diagnosis-page .diagnosis-checkin-row .plate-field input { font-size: 16px; }
+}
+
+/* Workshop heading: centered title with back navigation kept at the edge. */
+.my-work-page .topbar-title { position: relative; width: 100%; justify-content: center; padding-inline: 90px; }
+.my-work-page .topbar-title .eyebrow, .my-work-page .top-actions:empty { display: none; }
+.my-work-page .topbar-title > div { min-width: 0; text-align: center; }
+.my-work-page .topbar-title h1 { text-transform: none; }
+.my-work-page .topbar-title .back-button { position: absolute; left: 0; }
+@media (max-width: 600px) {
+  .my-work-page .topbar-title { padding-inline: 65px; }
+  .my-work-page .topbar-title h1 { font-size: 19px; line-height: 1.2; }
+  .my-work-page .topbar-title .back-button { padding-inline: 0; font-size: 12px; }
+}
+
+/* Shared section headers: only the title, centered independently of actions. */
+.topbar.nakama-topbar.section-header { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-items: center; }
+.section-header .topbar-title.section-heading { position: relative; display: flex; justify-content: center; width: 100%; min-width: 0; padding-inline: 90px; gap: 0; }
+.section-header .section-heading > div { min-width: 0; text-align: center; }
+.section-header .section-heading h1 { margin: 0; overflow-wrap: anywhere; }
+.section-header .section-heading .back-button { position: absolute; left: 0; padding: 6px 0; }
+.section-header .top-actions:empty { display: none; }
+.section-header .top-actions { justify-content: flex-end; flex-wrap: wrap; }
+@media (max-width: 600px) {
+  .section-header .topbar-title.section-heading { padding-inline: 62px; }
+  .section-header .section-heading h1 { font-size: 20px; line-height: 1.2; }
+  .section-header .section-heading .back-button { font-size: 12px; }
+  .section-header .top-actions { gap: 6px; justify-content: space-between; }
 }

@@ -1,1 +1,4 @@
 header,aside,.legend,.hint,#districtMap,#spacesToggle{display:none!important}main{display:block;height:100vh}#viewport{width:100%;height:100vh}.toolbar{flex-wrap:wrap;max-width:calc(100% - 65px)}body{margin:0}.badge{font-size:11px}.zoom{top:120px}
+
+/* Touch devices zoom with two fingers; keep buttons for mouse users. */
+@media (hover: none) and (pointer: coarse) { .zoom { display: none; } }

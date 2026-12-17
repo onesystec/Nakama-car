@@ -30,13 +30,11 @@ const categoryLabel: Record<string, string> = {
   RICAMBIO: "Ricambio", MATERIALE: "Materiale", VERNICE: "Vernice", CONSUMABILE: "Consumabile",
   LUBRIFICANTE: "Olio e lubrificanti", ATTREZZO: "Attrezzo", ALTRO: "Altro",
 };
-const categoryTabs = [["", "Tutti"], ["RICAMBIO", "Ricambi"], ["MATERIALE", "Materiali"], ["VERNICE", "Vernici"], ["CONSUMABILE", "Consumabili"], ["LUBRIFICANTE", "Lubrificanti"], ["ATTREZZO", "Attrezzi"]] as const;
 const conditionLabel: Record<string, string> = { OK: "Funzionante", DA_RIPARARE: "Da riparare", FUORI_USO: "Fuori uso" };
 const units = ["PZ", "L", "KG", "M", "CF", "KIT"];
 const unitLabel: Record<string, string> = { PZ: "pz", L: "l", KG: "kg", M: "m", CF: "conf.", KIT: "kit" };
 const kindLabel: Record<Kind, string> = { IN: "Carico", OUT: "Scarico", ADJUST: "Rettifica" };
-const tabs = [["items", "Articoli"], ["reorder", "Da riordinare"], ["movements", "Movimenti"]] as const;
-type Tab = typeof tabs[number][0];
+type Tab = "items" | "reorder" | "movements";
 
 const n = (value: string | number | null | undefined) => Number(value || 0);
 const qty = (value: string | number, unit: string) => `${n(value).toLocaleString("it-IT", { maximumFractionDigits: 2 })} ${unitLabel[unit] || unit.toLowerCase()}`;
@@ -47,7 +45,7 @@ function formatDate(value: string) {
   return `${day}/${month}/${year}`;
 }
 /** A phone photo -> JPEG data URL of at most `side` px (smaller upload, same reading). */
-async function photoData(file: File, side = 1600): Promise<string> {
+async function photoData(file: File, side = 1600, quality = 0.88): Promise<string> {
   const url = URL.createObjectURL(file);
   try {
     const image = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -57,14 +55,42 @@ async function photoData(file: File, side = 1600): Promise<string> {
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(image.naturalWidth * scale); canvas.height = Math.round(image.naturalHeight * scale);
     canvas.getContext("2d")?.drawImage(image, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL("image/jpeg", 0.88);
+    return canvas.toDataURL("image/jpeg", quality);
   } finally {
     URL.revokeObjectURL(url);
   }
 }
-type PhotoReading = { values: Partial<Record<"name" | "brand" | "code" | "barcode" | "serial_number" | "category" | "unit", string | null>> | null; photo: string; message?: string | null };
-async function readPhoto(file: File): Promise<PhotoReading> {
-  const response = await apiFetch("/inventory/read-photo", { method: "POST", body: JSON.stringify({ image: await photoData(file) }) });
+type PhotoReading = { values: Partial<Record<"name" | "brand" | "code" | "barcode" | "serial_number" | "category" | "unit", string | null>> | null; photo: string; message?: string | null; recognition_basis?: "LABEL" | "VISUAL" | "UNCERTAIN" | null; existing_item?: Item };
+async function decodePhotoCode(image: HTMLImageElement): Promise<string | null> {
+  const Detector = (window as unknown as { BarcodeDetector?: new () => { detect: (image: HTMLImageElement) => Promise<{ rawValue: string }[]> } }).BarcodeDetector;
+  if (Detector) {
+    try {
+      const codes = await new Detector().detect(image);
+      if (codes[0]?.rawValue) return codes[0].rawValue.trim().slice(0, 120);
+    } catch { /* The local decoder below also handles browsers without BarcodeDetector. */ }
+  }
+  try {
+    const { BrowserMultiFormatReader } = await import("@zxing/browser");
+    const result = await new BrowserMultiFormatReader().decodeFromImageElement(image);
+    return result.getText().trim().slice(0, 120) || null;
+  } catch { return null; }
+}
+
+async function readPhoto(file: File, knownCode?: string): Promise<PhotoReading> {
+  const imageData = await photoData(file);
+  const image = new Image();
+  image.src = imageData;
+  await image.decode();
+  const barcode = knownCode || await decodePhotoCode(image);
+  if (barcode) {
+    const lookup = await apiFetch(`/inventory/lookup?code=${encodeURIComponent(barcode)}`);
+    if (lookup.ok) {
+      const item: Item = await lookup.json();
+      return {existing_item: item, values: item, photo: item.photo || "", message: "Articolo già presente: aperta la scheda, senza usare l'IA."};
+    }
+    if (lookup.status !== 404) throw new Error(await apiError(lookup, "Impossibile cercare l'articolo."));
+  }
+  const response = await apiFetch("/inventory/read-photo", { method: "POST", body: JSON.stringify({ image: imageData, barcode }) });
   if (!response.ok) throw new Error(await apiError(response, "Impossibile leggere la foto."));
   return response.json();
 }
@@ -82,7 +108,6 @@ export default function MagazzinoPage() {
   const [area, setArea] = useState<AreaFilter>("");
   const [tab, setTab] = useState<Tab>("items");
   const [query, setQuery] = useState("");
-  const [category, setCategory] = useState("");
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<Editing>(null);
@@ -125,10 +150,16 @@ export default function MagazzinoPage() {
   }
 
   // What the camera read: the article if we have it, otherwise a new one with that code.
-  async function found(code: string, reading?: PhotoReading) {
+  async function found(code: string, reading?: PhotoReading, file?: File) {
     setScanning(false);
+    if (reading?.existing_item) { setEditing({item: reading.existing_item}); return; }
     const response = code ? await apiFetch(`/inventory/lookup?code=${encodeURIComponent(code)}`) : null;
     if (response?.ok) { setEditing({ item: await response.json() }); return; }
+    if (file && !reading) {
+      try { reading = await readPhoto(file, code); }
+      catch (e) { setError(e instanceof Error ? e.message : "Impossibile leggere la foto."); return; }
+      if (reading.existing_item) { setEditing({item: reading.existing_item}); return; }
+    }
     const values = reading?.values || {};
     const draft: Partial<Item> = { photo: reading?.photo };
     for (const [key, value] of Object.entries(values)) if (value) (draft as Record<string, string>)[key] = value;
@@ -144,8 +175,8 @@ export default function MagazzinoPage() {
     return !q || values.some((value) => value?.toLowerCase().includes(q));
   };
   const items = useMemo(() => (data?.items || []).filter((row) =>
-    (!area || row.area === area) && (!category || row.category === category)
-    && matchText([row.name, row.code, row.brand, row.location, row.supplier])), [data, area, category, query]);
+    (!area || row.area === area)
+    && matchText([row.name, row.code, row.brand, row.location, row.supplier, t(categoryLabel[row.category] || row.category)])), [data, area, query, t]);
   const reorder = useMemo(() => items.filter((row) => row.low), [items]);
   const moves = useMemo(() => movements.filter((row) =>
     (!area || row.area === area) && matchText([row.item_name, row.item_code, row.case_number, row.plate, row.supplier, row.note])), [movements, area, query]);
@@ -207,19 +238,9 @@ export default function MagazzinoPage() {
             <button type="button" className={`kpi-card${total("low") > 0 ? " stock-alert" : ""}`} onClick={() => setTab("reorder")}><span>{t("Da riordinare")}</span><strong>{total("low")}</strong></button>
           </section>
 
-          <div className="audit-tabs costs-tabs" role="tablist">
-            {tabs.map(([code, label]) => <button key={code} type="button" role="tab" aria-selected={tab === code} className={tab === code ? "primary" : "secondary"} onClick={() => setTab(code)}>{t(label)}{code === "reorder" && total("low") > 0 ? ` (${total("low")})` : ""}</button>)}
-          </div>
-
           <div className="costs-search stock-filters">
             <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t(tab === "movements" ? "Cerca articolo, targa o pratica" : "Cerca articolo, codice, marca o scaffale")} aria-label={t("Cerca")} />
           </div>
-          {tab !== "movements" && (
-            <div className="stock-chips" role="tablist" aria-label={t("Categoria")}>
-              {categoryTabs.map(([code, label]) => <button key={code || "all"} type="button" role="tab" aria-selected={category === code} className={category === code ? "active" : ""} onClick={() => setCategory(code)}>{t(label)}</button>)}
-            </div>
-          )}
-
           {busy && !data ? <div className="panel"><div className="empty-state">{t("Caricamento…")}</div></div> : data && (
             <>
               {(tab === "items" || tab === "reorder") && (
@@ -259,13 +280,13 @@ export default function MagazzinoPage() {
           )}
 
           {editing && (
-            <ItemForm key={"item" in editing ? editing.item.id : "new"} item={"item" in editing ? editing.item : null} draft={"draft" in editing ? editing.draft : {}}
-              fixedArea={fixedArea} defaultArea={area || "MECHANICAL"} defaultCategory={category} canManage={canManage}
+            <ItemForm onExisting={(existing) => setEditing({item: existing})} key={"item" in editing ? editing.item.id : "new"} item={"item" in editing ? editing.item : null} draft={"draft" in editing ? editing.draft : {}}
+              fixedArea={fixedArea} defaultArea={area || "MECHANICAL"} defaultCategory="" canManage={canManage}
               movements={"item" in editing ? movements.filter((row) => row.item_id === editing.item.id) : []}
               onMove={(kind) => { if ("item" in editing) { setMoving({ item: editing.item, kind }); setEditing(null); } }}
               onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void load(); }} />
           )}
-          {scanning && <Scanner onCode={(code) => void found(code)} onPhoto={(reading) => void found(reading.values?.barcode || reading.values?.code || "", reading)} onClose={() => setScanning(false)} />}
+          {scanning && <Scanner onCode={(code, file) => void found(code, undefined, file)} onPhoto={(reading) => void found(reading.values?.barcode || reading.values?.code || "", reading)} onClose={() => setScanning(false)} />}
           {moving && <MovementForm item={moving.item} kind={moving.kind} onClose={() => setMoving(null)} onSaved={() => { setMoving(null); void load(); }} />}
         </div>
       )}
@@ -273,7 +294,8 @@ export default function MagazzinoPage() {
   );
 }
 
-function ItemForm({ item, draft, fixedArea, defaultArea, defaultCategory, canManage, movements, onMove, onClose, onSaved }: {
+function ItemForm({ onExisting, item, draft, fixedArea, defaultArea, defaultCategory, canManage, movements, onMove, onClose, onSaved }: {
+  onExisting: (item: Item) => void;
   item: Item | null; draft: Partial<Item>; fixedArea: Area | null; defaultArea: Area; defaultCategory: string; canManage: boolean; movements: Movement[];
   onMove: (kind: Kind) => void; onClose: () => void; onSaved: () => void;
 }) {
@@ -293,23 +315,35 @@ function ItemForm({ item, draft, fixedArea, defaultArea, defaultCategory, canMan
   const [notice, setNotice] = useState("");
   const [saving, setSaving] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const galleryRef = useRef<HTMLInputElement>(null);
+  const touched = useRef(new Set<string>());
 
   async function takePhoto(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = "";
-    if (!file) return;
+    if (file) await recognizePhoto(file);
+  }
+
+  async function recognizePhoto(file: File, knownCode?: string) {
     setReading(true); setError(""); setNotice("");
     try {
-      const result = await readPhoto(file);
+      const result = await readPhoto(file, knownCode);
+      if (result.existing_item && result.existing_item.id !== item?.id) { onExisting(result.existing_item); return; }
       setPhoto(result.photo);
-      if (result.message) setNotice(result.message);
-      const filled: string[] = [];
-      const next = { ...form };
-      for (const [key, value] of Object.entries(result.values || {})) {
-        if (value && key in next && !(next as Record<string, string>)[key]) { (next as Record<string, string>)[key] = value; filled.push(key); }
-        else if (value && (key === "category" || key === "unit") && !item) { (next as Record<string, string>)[key] = value; filled.push(key); }
-      }
-      setForm(next); setRead(filled);
+      setNotice(result.message || (result.recognition_basis === "VISUAL"
+        ? "Tipo riconosciuto dall'immagine: controlla nome e dati prima di salvare."
+        : result.recognition_basis === "UNCERTAIN" ? "Articolo non riconosciuto con certezza: aggiungi una foto più chiara dell'etichetta."
+        : "Dati letti dalla foto: controllali prima di salvare."));
+      const filled = Object.entries(result.values || {}).filter(([key, value]) => value && !touched.current.has(key)).map(([key]) => key);
+      setForm((current) => {
+        const next = { ...current };
+        for (const [key, value] of Object.entries(result.values || {})) {
+          if (value && key in next && !touched.current.has(key) && !(next as Record<string, string>)[key]) { (next as Record<string, string>)[key] = value; }
+          else if (value && (key === "category" || key === "unit") && !item && !touched.current.has(key)) { (next as Record<string, string>)[key] = value; }
+        }
+        return next;
+      });
+      setRead(filled);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Impossibile leggere la foto.");
     } finally {
@@ -317,7 +351,7 @@ function ItemForm({ item, draft, fixedArea, defaultArea, defaultCategory, canMan
     }
   }
   const mark = (key: string) => read.includes(key) ? "stock-read" : undefined;
-  const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value });
+  const set = (key: keyof typeof form) => (e: { target: { value: string } }) => { touched.current.add(key); setForm((current) => ({ ...current, [key]: e.target.value })); };
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -352,14 +386,22 @@ function ItemForm({ item, draft, fixedArea, defaultArea, defaultCategory, canMan
         <div className="stock-photo">
           {photo ? <img src={photo} alt={form.name} /> : <i aria-hidden="true">▣</i>}
           <div>
-            <button type="button" className="primary" disabled={reading} onClick={() => fileRef.current?.click()}>{reading ? t("Lettura…") : `◉ ${t("Foto etichetta")}`}</button>
+            <button type="button" className="primary" disabled={reading} onClick={() => fileRef.current?.click()}>{reading ? t("Lettura…") : `◉ ${t("Scatta foto articolo")}`}</button>
+            <button type="button" className="secondary" disabled={reading} onClick={() => galleryRef.current?.click()}>{t("Carica foto articolo")}</button>
             <button type="button" className="secondary" onClick={() => setScanning(true)}>▣ {t("Scansiona codice")}</button>
             {photo && <button type="button" className="ghost" onClick={() => setPhoto("")}>{t("Togli foto")}</button>}
             <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => void takePhoto(e)} />
+            <input ref={galleryRef} type="file" accept="image/*" hidden onChange={(e) => void takePhoto(e)} />
+            <p className="hint">{t("La foto propone nome, marca e codici leggibili. Prezzi e quantità restano da inserire.")}</p>
           </div>
         </div>
         {notice && <p className="hint" role="status">{t(notice)}</p>}
-        {scanning && <Scanner onCode={(code) => { setScanning(false); setForm({ ...form, barcode: code }); setRead(["barcode"]); }} onClose={() => setScanning(false)} />}
+        {scanning && <Scanner onCode={(code, file) => {
+          setScanning(false);
+          setForm((current) => ({...current, barcode: code})); setRead(["barcode"]);
+          if (file) void recognizePhoto(file, code);
+          else void apiFetch(`/inventory/lookup?code=${encodeURIComponent(code)}`).then(async (response) => { if (response.ok) onExisting(await response.json()); });
+        }} onClose={() => setScanning(false)} />}
         <form className="record-form stock-form" onSubmit={save}>
           <label className="wide">{t("Nome articolo")}<input required className={mark("name")} value={form.name} onChange={set("name")} /></label>
           <label>{t("Reparto")}
@@ -384,7 +426,7 @@ function ItemForm({ item, draft, fixedArea, defaultArea, defaultCategory, canMan
           <label className="wide">{t("Note")}<input value={form.notes} onChange={set("notes")} /></label>
           {error && <p className="record-error wide" role="alert">{t(error)}</p>}
           <div className="record-form-actions">
-            <button className="primary" disabled={saving}>{t(item ? "Salva modifiche" : "Aggiungi al magazzino")}</button>
+            <button className="primary" disabled={saving || reading}>{t(item ? "Salva modifiche" : "Aggiungi al magazzino")}</button>
             <button type="button" className="secondary" onClick={onClose}>{t("Annulla")}</button>
             {item && canManage && <button type="button" className="secondary record-delete" onClick={() => void remove()}>{t("Elimina articolo")}</button>}
           </div>
@@ -494,7 +536,7 @@ function MovementForm({ item, kind: initialKind, onClose, onSaved }: { item: Ite
 
 /** Camera scanner for barcodes and QR codes: the browser's own detector where there is one
  *  (Android, Chrome), ZXing otherwise (iPhone, Mac). A photo or typing the code also work. */
-function Scanner({ onCode, onPhoto, onClose }: { onCode: (code: string) => void; onPhoto?: (reading: PhotoReading) => void; onClose: () => void }) {
+function Scanner({ onCode, onPhoto, onClose }: { onCode: (code: string, photo?: File) => void; onPhoto?: (reading: PhotoReading) => void; onClose: () => void }) {
   const { t } = useLanguage();
   const video = useRef<HTMLVideoElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -505,7 +547,18 @@ function Scanner({ onCode, onPhoto, onClose }: { onCode: (code: string) => void;
 
   useEffect(() => {
     let stop = () => {};
-    const hit = (text: string) => { if (!done.current && text.trim()) { done.current = true; stop(); onCode(text.trim()); } };
+    const hit = (text: string) => {
+      if (done.current || !text.trim()) return;
+      done.current = true;
+      const canvas = document.createElement("canvas");
+      const frame = video.current;
+      if (frame?.videoWidth) {
+        const scale = Math.min(1, 1600 / Math.max(frame.videoWidth, frame.videoHeight));
+        canvas.width = Math.round(frame.videoWidth * scale); canvas.height = Math.round(frame.videoHeight * scale);
+        canvas.getContext("2d")?.drawImage(frame, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob((blob) => { stop(); onCode(text.trim(), blob ? new File([blob], "scansione.jpg", {type: "image/jpeg"}) : undefined); }, "image/jpeg", 0.88);
+      } else { stop(); onCode(text.trim()); }
+    };
     (async () => {
       try {
         const Detector = (window as unknown as { BarcodeDetector?: new () => { detect: (v: HTMLVideoElement) => Promise<{ rawValue: string }[]> } }).BarcodeDetector;

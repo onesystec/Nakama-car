@@ -13,16 +13,16 @@ export function goBack() {
   else window.location.assign("/");
 }
 
-export function SectionShell({ title, eyebrow, children, actions }: { title: string; eyebrow?: string; children: ReactNode; actions?: ReactNode }) {
+export function SectionShell({ title, children, actions, className }: { className?: string; title: string; eyebrow?: string; children: ReactNode; actions?: ReactNode }) {
   const { t } = useLanguage();
   return (
-    <main className="app-shell nakama-theme">
+    <main className={`app-shell nakama-theme ${className || ""}`}>
       <AppSidebar />
       <section className="workspace">
-        <header className="topbar nakama-topbar">
-          <div className="topbar-title">
+        <header className="topbar nakama-topbar section-header">
+          <div className="topbar-title section-heading">
             <button type="button" className="ghost back-button" onClick={goBack}>← {t("Indietro")}</button>
-            <div><p className="eyebrow">{t(eyebrow || "NAKAMA CAR ESTIMATE")}</p><h1>{t(title)}</h1></div>
+            <div><h1>{t(title)}</h1></div>
           </div>
           <div className="top-actions">{actions}</div>
         </header>

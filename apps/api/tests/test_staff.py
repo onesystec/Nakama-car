@@ -431,3 +431,70 @@ def test_only_the_office_gives_the_customer_link(client):
     assert c.post(base).status_code in (200, 201)
     assert mechanic.delete(base).status_code == 403
     assert mechanic.get(base).status_code == 200
+
+
+def test_diagnosis_parts_request_is_saved_edited_and_carried_to_estimate(client):
+    c, _, _ = client
+    mechanic, _, _ = worker(c, "parts@example.com", "MECHANIC")
+    payload = {"license_plate": "RP123RT", "parts_request": "  2 filtri olio\n1 filtro aria  "}
+    response = mechanic.post("/api/v1/diagnoses", json=payload)
+    assert response.status_code == 201, response.text
+    diagnosis = response.json()
+    assert diagnosis["parts_request"] == "2 filtri olio\n1 filtro aria"
+    url = f"/api/v1/diagnoses/{diagnosis['id']}"
+    assert c.get(url).json()["parts_request"] == diagnosis["parts_request"]
+    assert c.get("/api/v1/diagnoses").json()[0]["parts_request"] == diagnosis["parts_request"]
+    payload["parts_request"] = "  "
+    assert mechanic.put(url, json=payload).json()["parts_request"] is None
+    payload["parts_request"] = "4 pastiglie anteriori\n2 dischi freno"
+    assert mechanic.put(url, json=payload).json()["parts_request"] == payload["parts_request"]
+    customer = c.post("/api/v1/customers", json={"first_name": "Ricambi"}).json()
+    converted = c.post(f"{url}/estimate", json={"customer_id": customer["id"]})
+    assert converted.status_code == 200, converted.text
+    estimate = c.get(f"/api/v1/estimates/{converted.json()['estimate_id']}").json()
+    assert f"Richiesta ricambi: {payload['parts_request']}" in estimate["notes"]
+    assert mechanic.post("/api/v1/diagnoses", json={"license_plate": "RP222RT", "parts_request": "x" * 8001}).status_code == 422
+    assert mechanic.post("/api/v1/diagnoses", json={"license_plate": "RP333RT"}).json()["parts_request"] is None
+
+
+def test_assigned_worker_finishes_only_after_all_steps(client):
+    from test_tracking import open_work_order
+    from app.models.identity import Tenant
+    from app.models.workshop import WorkOrder
+    from sqlalchemy.orm import Session
+    from uuid import UUID
+    c, engine, _ = client
+    mechanic, _, _ = worker(c, "finish@example.com", "MECHANIC")
+    colleague, _, _ = worker(c, "colleague@example.com", "MECHANIC")
+    body, _, _ = worker(c, "finish-body@example.com", "BODYSHOP")
+    customer = c.post("/api/v1/customers", json={"first_name":"Finish"}).json()
+    vehicle = c.post("/api/v1/vehicles", json={"license_plate":"FIN123", "customer_id":customer["id"]}).json()
+    case = c.post("/api/v1/cases", json={"customer_id":customer["id"], "vehicle_id":vehicle["id"], "work_type":"MECHANICAL"}).json()
+    order = open_work_order(c, case)
+    url = f"/api/v1/my-work/orders/{order['id']}/finish"
+    assert mechanic.post(url).status_code == 403
+    assert mechanic.post(f"/api/v1/my-work/cases/{case['id']}/take").status_code == 200
+    assert body.post(url).status_code == 403
+    assert colleague.post(url).status_code == 403
+    blocked = mechanic.post(url)
+    assert blocked.status_code == 409 and blocked.json()["detail"]["missing_steps"]
+    tasks = mechanic.get("/api/v1/my-work").json()["jobs"][0]["tasks"]
+    for task in tasks[:-1]:
+        assert mechanic.post(f"/api/v1/my-work/tasks/{task['id']}", json={"done":True}).status_code == 200
+    assert mechanic.post(url).json()["detail"]["missing_steps"] == [tasks[-1]["description"]]
+    assert mechanic.post(f"/api/v1/my-work/tasks/{tasks[-1]['id']}", json={"done":True}).status_code == 200
+    extra = mechanic.post("/api/v1/diagnoses", json={"license_plate":"FIN123", "findings":"Extra work"}).json()
+    assert mechanic.post(url).status_code == 409
+    assert c.post(f"/api/v1/diagnoses/{extra['id']}/reject", json={"note":"Not needed"}).status_code == 200
+    finished = mechanic.post(url)
+    assert finished.status_code == 200 and finished.json()["status"] == "READY"
+    assert mechanic.post(url).status_code == 200
+    assert c.get(f"/api/v1/cases/{case['id']}").json()["status"] == "READY"
+    assert mechanic.post(f"/api/v1/my-work/tasks/{tasks[0]['id']}", json={"done":False}).status_code == 409
+    with Session(engine) as db:
+        foreign = Tenant(name="Other finish", slug="other-finish")
+        db.add(foreign); db.flush()
+        original = db.get(WorkOrder, UUID(order["id"]))
+        original.tenant_id = foreign.id
+        db.commit()
+    assert mechanic.post(url).status_code == 404

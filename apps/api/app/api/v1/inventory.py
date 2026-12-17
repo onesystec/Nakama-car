@@ -24,7 +24,7 @@ from app.core.config import get_settings
 from app.models.identity import AuditLog
 from app.services import staff, stock_photo
 from app.services.audit import record_audit
-from app.services.libretto import LibrettoError, is_configured, prepare_image
+from app.services.libretto import LibrettoError, prepare_image
 from app.services.pricing import money
 
 router = APIRouter(tags=["inventory"])
@@ -120,6 +120,7 @@ class ItemIn(BaseModel):
 
 
 class PhotoIn(BaseModel):
+    barcode: str | None = Field(default=None, max_length=120)
     image: str = Field(min_length=100, max_length=14_000_000)  # base64, with or without data: prefix
 
 
@@ -410,18 +411,35 @@ def photo_reads_this_month(db: Session, tenant_id) -> int:
     )) or 0
 
 
+def photo_existing(code: str | None, db: Session, auth: AuthContext) -> dict | None:
+    if not code:
+        return None
+    try:
+        item = lookup(code, db, auth)
+    except HTTPException as exc:
+        if exc.status_code == 404:
+            return None
+        raise
+    return {"existing_item": item, "values": {key: item.get(key) for key in (*stock_photo.FIELDS, "category", "unit")},
+            "photo": item.get("photo") or "", "message": "Articolo già presente: aperta la scheda, senza usare l'IA."}
+
+
 @router.post("/inventory/read-photo")
 def read_photo(payload: PhotoIn, db: Session = Depends(get_db), auth: AuthContext = Depends(CAN_USE)):
     """Reads the label in the photo; returns the values to check and a small photo of the article.
     Nothing is saved here."""
+    existing = photo_existing(payload.barcode, db, auth)
+    if existing:
+        return existing
     data = payload.image.split(",", 1)[1] if payload.image.startswith("data:") else payload.image
     try:
         raw = base64.b64decode(data, validate=True)
         photo = stock_photo.thumbnail(raw)
     except (binascii.Error, ValueError, LibrettoError):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Il file non è una foto leggibile: usa JPG o PNG.")
-    if not is_configured():
-        return {"values": None, "photo": photo, "message": "Lettura automatica non configurata."}
+    if not stock_photo.is_configured():
+        return {"values": {"barcode": payload.barcode} if payload.barcode else None, "photo": photo,
+                "message": "Configura OpenAI per riconoscere gli articoli nuovi. Puoi compilare i dati a mano."}
     if photo_reads_this_month(db, auth.tenant_id) >= get_settings().libretto_monthly_limit:
         return {"values": None, "photo": photo, "message": "Limite mensile di letture raggiunto."}
     try:
@@ -432,4 +450,9 @@ def read_photo(payload: PhotoIn, db: Session = Depends(get_db), auth: AuthContex
         record_audit(db, tenant_id=auth.tenant_id, user_id=auth.user_id, entity_type="inventory_item", entity_id=None,
                      action="stock_photo_read")
         db.commit()
-    return {"values": values, "photo": photo, "message": None}
+    if payload.barcode:
+        values["barcode"] = "".join(payload.barcode.split())
+    existing = photo_existing(values.get("barcode"), db, auth) or photo_existing(values.get("code"), db, auth)
+    if existing:
+        return existing
+    return {"values": {key: value for key, value in values.items() if key != "recognition_basis"}, "photo": photo, "recognition_basis": values.get("recognition_basis"), "message": None}
