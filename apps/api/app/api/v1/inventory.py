@@ -432,4 +432,4 @@ def read_photo(payload: PhotoIn, db: Session = Depends(get_db), auth: AuthContex
         record_audit(db, tenant_id=auth.tenant_id, user_id=auth.user_id, entity_type="inventory_item", entity_id=None,
                      action="stock_photo_read")
         db.commit()
-    return {"values": values, "photo": photo, "message": None}
+    return {"values": {key: value for key, value in values.items() if key != "recognition_basis"}, "photo": photo, "recognition_basis": values.get("recognition_basis"), "message": None}

@@ -128,3 +128,43 @@ def test_barcode_lookup_tools_and_photo_reading(client, monkeypatch):
     assert read["values"]["code"] == "C 25 114" and read["photo"]
     saved = c.post("/api/v1/inventory/items", json={"area": "MECHANICAL", **{k: v for k, v in read["values"].items() if v}, "photo": read["photo"]})
     assert saved.status_code == 201 and saved.json()["photo"] == read["photo"]
+
+
+def test_photo_recognition_returns_visual_basis_without_saving_an_article(client, monkeypatch):
+    from app.core.config import get_settings
+    from app.services import stock_photo
+    c, _, _ = client
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "test-only")
+    monkeypatch.setattr(stock_photo, "read_article", lambda jpeg: {
+        "name":"Lampadine", "brand":None, "code":None, "barcode":None, "serial_number":None,
+        "category":"RICAMBIO", "unit":"PZ", "recognition_basis":"VISUAL"})
+    response = c.post("/api/v1/inventory/read-photo", json={"image":photo_b64()})
+    assert response.status_code == 200
+    result = response.json()
+    assert result["recognition_basis"] == "VISUAL"
+    assert result["values"]["name"] == "Lampadine"
+    assert result["values"]["code"] is None and result["values"]["barcode"] is None
+    assert "recognition_basis" not in result["values"]
+    assert c.get("/api/v1/inventory").json()["items"] == []
+
+
+def test_photo_service_drops_uncertain_names_and_keeps_only_supported_fields(monkeypatch):
+    import json
+    import anthropic
+    from types import SimpleNamespace
+    from app.core.config import get_settings
+    from app.services import stock_photo
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "test-only")
+    result = {"is_article":True, "recognition_basis":"UNCERTAIN", "name":"Unknown exact part", "brand":" BOSCH ", "code":None,
+              "barcode":None, "serial_number":None, "category":"RICAMBIO", "unit":"PZ"}
+    def create(**kwargs):
+        assert "VISUAL" in kwargs["messages"][0]["content"][1]["text"]
+        return SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text=json.dumps(result))])
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **kwargs: SimpleNamespace(messages=SimpleNamespace(create=create)))
+    values = stock_photo.read_article(b"test-image-no-network")
+    assert values["name"] is None and values["brand"] == "BOSCH"
+    assert values["recognition_basis"] == "UNCERTAIN"
+    result.update(recognition_basis="LABEL", name="Filtro carburante", code="PUR-PF2024", barcode="5 901655 240344")
+    values = stock_photo.read_article(b"test-image-no-network")
+    assert values["name"] == "Filtro carburante" and values["code"] == "PUR-PF2024"
+    assert values["barcode"] == "5901655240344"
