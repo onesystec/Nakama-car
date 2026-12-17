@@ -428,7 +428,8 @@ def photo_existing(code: str | None, db: Session, auth: AuthContext) -> dict | N
 def read_photo(payload: PhotoIn, db: Session = Depends(get_db), auth: AuthContext = Depends(CAN_USE)):
     """Reads the label in the photo; returns the values to check and a small photo of the article.
     Nothing is saved here."""
-    existing = photo_existing(payload.barcode, db, auth)
+    barcode = stock_photo.article_barcode(payload.barcode)
+    existing = photo_existing(barcode, db, auth)
     if existing:
         return existing
     data = payload.image.split(",", 1)[1] if payload.image.startswith("data:") else payload.image
@@ -438,7 +439,7 @@ def read_photo(payload: PhotoIn, db: Session = Depends(get_db), auth: AuthContex
     except (binascii.Error, ValueError, LibrettoError):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Il file non è una foto leggibile: usa JPG o PNG.")
     if not stock_photo.is_configured():
-        return {"values": {"barcode": payload.barcode} if payload.barcode else None, "photo": photo,
+        return {"values": {"barcode": barcode} if barcode else None, "photo": photo,
                 "message": "Configura OpenAI per riconoscere gli articoli nuovi. Puoi compilare i dati a mano."}
     if photo_reads_this_month(db, auth.tenant_id) >= get_settings().libretto_monthly_limit:
         return {"values": None, "photo": photo, "message": "Limite mensile di letture raggiunto."}
@@ -450,8 +451,7 @@ def read_photo(payload: PhotoIn, db: Session = Depends(get_db), auth: AuthContex
         record_audit(db, tenant_id=auth.tenant_id, user_id=auth.user_id, entity_type="inventory_item", entity_id=None,
                      action="stock_photo_read")
         db.commit()
-    if payload.barcode:
-        values["barcode"] = "".join(payload.barcode.split())
+    values["barcode"] = barcode or stock_photo.article_barcode(values.get("barcode"))
     existing = photo_existing(values.get("barcode"), db, auth) or photo_existing(values.get("code"), db, auth)
     if existing:
         return existing

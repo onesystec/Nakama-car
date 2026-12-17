@@ -1,4 +1,5 @@
 "use client";
+import { articleBarcode } from "../../lib/articleBarcode";
 
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { SectionShell } from "../../components/SectionShell";
@@ -66,13 +67,14 @@ async function decodePhotoCode(image: HTMLImageElement): Promise<string | null> 
   if (Detector) {
     try {
       const codes = await new Detector().detect(image);
-      if (codes[0]?.rawValue) return codes[0].rawValue.trim().slice(0, 120);
+      const code = codes.map((entry) => articleBarcode(entry.rawValue)).find(Boolean);
+      if (code) return code;
     } catch { /* The local decoder below also handles browsers without BarcodeDetector. */ }
   }
   try {
     const { BrowserMultiFormatReader } = await import("@zxing/browser");
     const result = await new BrowserMultiFormatReader().decodeFromImageElement(image);
-    return result.getText().trim().slice(0, 120) || null;
+    return articleBarcode(result.getText());
   } catch { return null; }
 }
 
@@ -81,7 +83,7 @@ async function readPhoto(file: File, knownCode?: string): Promise<PhotoReading> 
   const image = new Image();
   image.src = imageData;
   await image.decode();
-  const barcode = knownCode || await decodePhotoCode(image);
+  const barcode = articleBarcode(knownCode) || await decodePhotoCode(image);
   if (barcode) {
     const lookup = await apiFetch(`/inventory/lookup?code=${encodeURIComponent(barcode)}`);
     if (lookup.ok) {
@@ -151,6 +153,7 @@ export default function MagazzinoPage() {
 
   // What the camera read: the article if we have it, otherwise a new one with that code.
   async function found(code: string, reading?: PhotoReading, file?: File) {
+    code = articleBarcode(code) || "";
     setScanning(false);
     if (reading?.existing_item) { setEditing({item: reading.existing_item}); return; }
     const response = code ? await apiFetch(`/inventory/lookup?code=${encodeURIComponent(code)}`) : null;
@@ -398,7 +401,7 @@ function ItemForm({ onExisting, item, draft, fixedArea, defaultArea, defaultCate
         {notice && <p className="hint" role="status">{t(notice)}</p>}
         {scanning && <Scanner onCode={(code, file) => {
           setScanning(false);
-          setForm((current) => ({...current, barcode: code})); setRead(["barcode"]);
+          setForm((current) => ({...current, barcode: articleBarcode(code) || ""})); setRead(["barcode"]);
           if (file) void recognizePhoto(file, code);
           else void apiFetch(`/inventory/lookup?code=${encodeURIComponent(code)}`).then(async (response) => { if (response.ok) onExisting(await response.json()); });
         }} onClose={() => setScanning(false)} />}
