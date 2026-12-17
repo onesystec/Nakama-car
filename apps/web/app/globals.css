@@ -2748,3 +2748,15 @@ a.status-chip { text-decoration: none; }
   .diagnosis-page .diagnosis-form { padding: 10px; }
   .diagnosis-page .diagnosis-checkin-row .plate-field input { font-size: 16px; }
 }
+
+/* Workshop heading: centered title with back navigation kept at the edge. */
+.my-work-page .topbar-title { position: relative; width: 100%; justify-content: center; padding-inline: 90px; }
+.my-work-page .topbar-title .eyebrow, .my-work-page .top-actions:empty { display: none; }
+.my-work-page .topbar-title > div { min-width: 0; text-align: center; }
+.my-work-page .topbar-title h1 { text-transform: uppercase; }
+.my-work-page .topbar-title .back-button { position: absolute; left: 0; }
+@media (max-width: 600px) {
+  .my-work-page .topbar-title { padding-inline: 65px; }
+  .my-work-page .topbar-title h1 { font-size: 19px; line-height: 1.2; }
+  .my-work-page .topbar-title .back-button { padding-inline: 0; font-size: 12px; }
+}

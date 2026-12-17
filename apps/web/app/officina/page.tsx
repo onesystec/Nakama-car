@@ -193,7 +193,7 @@ export default function OfficinaPage() {
   const title = allAreas ? "Lavori in corso" : "Il mio lavoro";
   const job = data?.jobs.find((item) => item.work_order_id === openId) || null;
 
-  if (!signedIn) return <SectionShell title={title} eyebrow="OFFICINA"><div className="empty-state"><a href="/login">{t("Accedi")}</a></div></SectionShell>;
+  if (!signedIn) return <SectionShell title={title} className="my-work-page"><div className="empty-state"><a href="/login">{t("Accedi")}</a></div></SectionShell>;
 
   const card = (item: Job) => {
     const finished = item.status === "READY";
@@ -221,8 +221,7 @@ export default function OfficinaPage() {
   return (
     <SectionShell
       title={title}
-      eyebrow={data?.work_area ? `OFFICINA · ${t(areaNames[data.work_area]).toUpperCase()}` : "OFFICINA · MECCANICA E CARROZZERIA"}
-      actions={!isManager && <a className="primary link-button" href="/diagnosi">✚ {t("Nuova diagnosi")}</a>}
+      className="my-work-page"
     >
       {!job && <WorkViews current="/officina" />}
       {error && <div className="record-error" role="alert">{t(error)}</div>}
