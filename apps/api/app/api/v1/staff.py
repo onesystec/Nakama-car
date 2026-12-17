@@ -1084,10 +1084,50 @@ def take_case(case_id: UUID, db: Session = Depends(get_db), auth: AuthContext = 
             "mechanic_assigned_at": case.mechanic_assigned_at.isoformat() if case.mechanic_assigned_at else None}
 
 
+@router.post("/my-work/orders/{order_id}/finish")
+def finish_my_work(order_id: UUID, db: Session = Depends(get_db), auth: AuthContext = Depends(require_permission("work_order.update_status"))):
+    """The assigned worker completes the job; delivery remains an office action."""
+    order = db.scalar(select(WorkOrder).where(WorkOrder.id == order_id, WorkOrder.tenant_id == auth.tenant_id).with_for_update())
+    if order is None:
+        raise HTTPException(status_code=404, detail="Work order not found")
+    case = db.scalar(select(RepairCase).where(RepairCase.id == order.repair_case_id, RepairCase.tenant_id == auth.tenant_id))
+    if case is None:
+        raise HTTPException(status_code=404, detail="Repair case not found")
+    area = staff.user_area(db, auth.user_id, auth.tenant_id)
+    if area and case.work_type != area:
+        raise HTTPException(status_code=403, detail="Questo lavoro non è della tua area")
+    if not is_manager(auth) and case.mechanic_id != auth.user_id:
+        raise HTTPException(status_code=403, detail="Solo il responsabile assegnato può finalizzare il lavoro")
+    if order.status in (WorkOrderStatus.DELIVERED, WorkOrderStatus.INVOICED):
+        raise HTTPException(status_code=409, detail="Lavoro già chiuso")
+    if order.status == WorkOrderStatus.READY:
+        return {"status": "READY"}
+    if order.status not in (WorkOrderStatus.APPROVED, WorkOrderStatus.WAITING_PARTS, WorkOrderStatus.IN_REPAIR, WorkOrderStatus.PAINTING, WorkOrderStatus.ASSEMBLY, WorkOrderStatus.QUALITY_CONTROL):
+        raise HTTPException(status_code=409, detail="Il lavoro non è ancora approvato")
+    ensure_item_tasks(db, order)
+    db.flush()
+    tasks = db.scalars(select(WorkOrderTask).where(WorkOrderTask.work_order_id == order.id, WorkOrderTask.tenant_id == auth.tenant_id)).all()
+    missing = [task.description for task in tasks if task.status != WorkTaskStatus.DONE]
+    if not tasks or missing:
+        raise HTTPException(status_code=409, detail={"message": "Completa tutti i lavori prima di finalizzare", "missing_steps": missing})
+    if db.scalar(select(Diagnosis.id).where(Diagnosis.tenant_id == auth.tenant_id, Diagnosis.repair_case_id == case.id, Diagnosis.status == DiagnosisStatus.SENT).limit(1)):
+        raise HTTPException(status_code=409, detail="C'è una diagnosi aggiuntiva in attesa dell'ufficio")
+    old = order.status.value
+    order.status = WorkOrderStatus.READY
+    case.status = RepairCaseStatus.READY
+    record_audit(db, tenant_id=auth.tenant_id, user_id=auth.user_id, entity_type="work_order", entity_id=order.id,
+                 action="work_finished", field_name="status", old_value=old, new_value="READY")
+    db.commit()
+    return {"status": "READY"}
+
+
 @router.post("/my-work/tasks/{task_id}")
 def toggle_task(task_id: UUID, payload: TaskToggle, db: Session = Depends(get_db), auth: AuthContext = Depends(require_permission("work_order.update_status"))):
     """Tick a task as done (or untick it if pressed by mistake)."""
     task = my_task(db, auth, task_id)
+    order = db.scalar(select(WorkOrder).where(WorkOrder.id == task.work_order_id, WorkOrder.tenant_id == auth.tenant_id).with_for_update())
+    if order and order.status in (WorkOrderStatus.READY, WorkOrderStatus.DELIVERED, WorkOrderStatus.INVOICED):
+        raise HTTPException(status_code=409, detail="Lavoro finalizzato: contatta l'ufficio per riaprirlo")
     old = task.status.value
     if payload.done:
         case = db.scalar(select(RepairCase).join(WorkOrder, WorkOrder.repair_case_id == RepairCase.id).where(WorkOrder.id == task.work_order_id))
