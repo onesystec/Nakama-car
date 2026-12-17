@@ -30,13 +30,11 @@ const categoryLabel: Record<string, string> = {
   RICAMBIO: "Ricambio", MATERIALE: "Materiale", VERNICE: "Vernice", CONSUMABILE: "Consumabile",
   LUBRIFICANTE: "Olio e lubrificanti", ATTREZZO: "Attrezzo", ALTRO: "Altro",
 };
-const categoryTabs = [["", "Tutti"], ["RICAMBIO", "Ricambi"], ["MATERIALE", "Materiali"], ["VERNICE", "Vernici"], ["CONSUMABILE", "Consumabili"], ["LUBRIFICANTE", "Lubrificanti"], ["ATTREZZO", "Attrezzi"]] as const;
 const conditionLabel: Record<string, string> = { OK: "Funzionante", DA_RIPARARE: "Da riparare", FUORI_USO: "Fuori uso" };
 const units = ["PZ", "L", "KG", "M", "CF", "KIT"];
 const unitLabel: Record<string, string> = { PZ: "pz", L: "l", KG: "kg", M: "m", CF: "conf.", KIT: "kit" };
 const kindLabel: Record<Kind, string> = { IN: "Carico", OUT: "Scarico", ADJUST: "Rettifica" };
-const tabs = [["items", "Articoli"], ["reorder", "Da riordinare"], ["movements", "Movimenti"]] as const;
-type Tab = typeof tabs[number][0];
+type Tab = "items" | "reorder" | "movements";
 
 const n = (value: string | number | null | undefined) => Number(value || 0);
 const qty = (value: string | number, unit: string) => `${n(value).toLocaleString("it-IT", { maximumFractionDigits: 2 })} ${unitLabel[unit] || unit.toLowerCase()}`;
@@ -110,7 +108,6 @@ export default function MagazzinoPage() {
   const [area, setArea] = useState<AreaFilter>("");
   const [tab, setTab] = useState<Tab>("items");
   const [query, setQuery] = useState("");
-  const [category, setCategory] = useState("");
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<Editing>(null);
@@ -178,8 +175,8 @@ export default function MagazzinoPage() {
     return !q || values.some((value) => value?.toLowerCase().includes(q));
   };
   const items = useMemo(() => (data?.items || []).filter((row) =>
-    (!area || row.area === area) && (!category || row.category === category)
-    && matchText([row.name, row.code, row.brand, row.location, row.supplier])), [data, area, category, query]);
+    (!area || row.area === area)
+    && matchText([row.name, row.code, row.brand, row.location, row.supplier, t(categoryLabel[row.category] || row.category)])), [data, area, query, t]);
   const reorder = useMemo(() => items.filter((row) => row.low), [items]);
   const moves = useMemo(() => movements.filter((row) =>
     (!area || row.area === area) && matchText([row.item_name, row.item_code, row.case_number, row.plate, row.supplier, row.note])), [movements, area, query]);
@@ -241,19 +238,9 @@ export default function MagazzinoPage() {
             <button type="button" className={`kpi-card${total("low") > 0 ? " stock-alert" : ""}`} onClick={() => setTab("reorder")}><span>{t("Da riordinare")}</span><strong>{total("low")}</strong></button>
           </section>
 
-          <div className="audit-tabs costs-tabs" role="tablist">
-            {tabs.map(([code, label]) => <button key={code} type="button" role="tab" aria-selected={tab === code} className={tab === code ? "primary" : "secondary"} onClick={() => setTab(code)}>{t(label)}{code === "reorder" && total("low") > 0 ? ` (${total("low")})` : ""}</button>)}
-          </div>
-
           <div className="costs-search stock-filters">
             <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t(tab === "movements" ? "Cerca articolo, targa o pratica" : "Cerca articolo, codice, marca o scaffale")} aria-label={t("Cerca")} />
           </div>
-          {tab !== "movements" && (
-            <div className="stock-chips" role="tablist" aria-label={t("Categoria")}>
-              {categoryTabs.map(([code, label]) => <button key={code || "all"} type="button" role="tab" aria-selected={category === code} className={category === code ? "active" : ""} onClick={() => setCategory(code)}>{t(label)}</button>)}
-            </div>
-          )}
-
           {busy && !data ? <div className="panel"><div className="empty-state">{t("Caricamento…")}</div></div> : data && (
             <>
               {(tab === "items" || tab === "reorder") && (
@@ -294,7 +281,7 @@ export default function MagazzinoPage() {
 
           {editing && (
             <ItemForm onExisting={(existing) => setEditing({item: existing})} key={"item" in editing ? editing.item.id : "new"} item={"item" in editing ? editing.item : null} draft={"draft" in editing ? editing.draft : {}}
-              fixedArea={fixedArea} defaultArea={area || "MECHANICAL"} defaultCategory={category} canManage={canManage}
+              fixedArea={fixedArea} defaultArea={area || "MECHANICAL"} defaultCategory="" canManage={canManage}
               movements={"item" in editing ? movements.filter((row) => row.item_id === editing.item.id) : []}
               onMove={(kind) => { if ("item" in editing) { setMoving({ item: editing.item, kind }); setEditing(null); } }}
               onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void load(); }} />
