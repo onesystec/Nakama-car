@@ -14,6 +14,8 @@ export default function WorkshopScenePage() {
  const lastSnapshot=useRef('');
  const frame=useRef<HTMLIFrameElement>(null),ready=useRef(false),busy=useRef(false),dataRef=useRef<Snapshot|null>(null),cursor=useRef(0),model=useRef<Vehicle[]>([]),replaying=useRef(false);
  const [revision,setRevision]=useState(0);
+ const [cameraView,setCameraView]=useState('overview');
+ const viewPicker=<select style={{maxWidth:170}} aria-label={es?'Vista del taller':'Vista officina'} value={cameraView} onChange={e=>{const action=e.target.value;if(['overview','interior','top','front'].includes(action))setCameraView(action);frame.current?.contentWindow?.postMessage({type:'nakama-scene-view',action},window.location.origin)}}>{[['overview',es?'General':'Generale'],['interior',es?'Interior':'Interno'],['top',es?'Aérea':'Aerea'],['front',es?'Frontal':'Frontale'],['districtMap',es?'Mapa de la zona':'Mappa della zona'],['roof',es?'Mostrar/ocultar techos':'Mostra/nascondi tetti'],['cut',es?'Activar/desactivar corte':'Attiva/disattiva sezione'],['follow',es?'Seguir/dejar de seguir vehículo':'Segui/non seguire veicolo']].map(([value,label])=><option key={value} value={value}>{label}</option>)}</select>;
  const [data,setData]=useState<Snapshot|null>(null),[error,setError]=useState(''),[day,setDay]=useState(romeDay),[playing,setPlaying]=useState(false),[speed,setSpeed]=useState('1'),[index,setIndex]=useState(0),[mode,setMode]=useState<'now'|'replay'>('now'),[blocked,setBlocked]=useState(false),[signedIn,setSignedIn]=useState(true);
  const lang=useRef(language);lang.current=language;
  const send=(vehicles:Vehicle[],animate=false)=>{if(ready.current)frame.current?.contentWindow?.postMessage({type:'nakama-scene-snapshot',vehicles,animate,lang:lang.current},window.location.origin)};
@@ -37,10 +39,10 @@ export default function WorkshopScenePage() {
  <div className="scene-controls" style={{display:'flex',gap:10,flexWrap:'wrap',alignItems:'center',marginBottom:12}}>
  <button onClick={current}>{es?'Ahora':'Adesso'}</button><label>{es?'Día':'Giorno'} <input type="date" value={day} max={romeDay()} onChange={e=>{current();setData(null);dataRef.current=null;lastSnapshot.current='';setDay(e.target.value||romeDay())}} /></label>
  <button disabled={!data?.events.length||data.truncated} onClick={()=>startReplay()}>{es?'Resumen del día':'Riepilogo del giorno'}</button>
- {mode==='replay'&&<><button onClick={()=>setPlaying(x=>!x)}>{playing?(es?'Pausar':'Pausa'):(es?'Continuar':'Continua')}</button><label>{es?'Velocidad':'Velocità'} <select value={speed} onChange={e=>setSpeed(e.target.value)}><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select></label><span>{index}/{data?.events.length} {es?'eventos':'eventi'}</span></>}
+ {mode!=='replay'&&viewPicker}
+ {mode==='replay'&&<><span style={{display:'inline-flex',gap:6,alignItems:'center'}}><button onClick={()=>setPlaying(x=>!x)}>{playing?(es?'Pausar':'Pausa'):(es?'Continuar':'Continua')}</button>{viewPicker}</span><label>{es?'Velocidad':'Velocità'} <select value={speed} onChange={e=>setSpeed(e.target.value)}><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select></label><span>{index}/{data?.events.length} {es?'eventos':'eventi'}</span></>}
  </div>
  {error&&<p role="alert">{error}</p>}
- <p style={{fontSize:13,opacity:.75}}>{es?'Distribución ilustrativa: los puestos no representan la ubicación física real. Solo se reproducen eventos registrados; abrir una práctica no confirma la entrada física del vehículo.':'Distribuzione illustrativa: le postazioni non indicano la posizione fisica reale. Si riproducono solo eventi registrati; aprire una pratica non conferma l’ingresso fisico del veicolo.'}</p>
  {blocked&&<p role="status">{es?'Movimiento detenido para evitar un muro. Usa Ahora para ver el estado actual.':'Movimento fermato per evitare un muro. Usa Adesso per vedere lo stato attuale.'}</p>}
  {data?.truncated&&<p role="status">{es?'Demasiados registros para un resumen completo. La reproducción está desactivada.':'Troppi dati per un riepilogo completo. Riproduzione disattivata.'}</p>}
  <iframe ref={frame} src="/workshop-3d/index.html" title={es?'Vista 3D del taller':'Vista 3D dell’officina'} style={{width:'100%',height:'68vh',minHeight:420,border:0,borderRadius:16}} />

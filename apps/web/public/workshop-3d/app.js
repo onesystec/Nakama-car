@@ -206,7 +206,8 @@ function syncScene(vehicles,animate=false){
  }
  render();sceneNotify();
 }
-window.addEventListener('message',event=>{if(event.origin!==location.origin||event.source!==window.parent||!event.data)return;const m=event.data;if(m.lang==='es'||m.lang==='it'){sceneLang=m.lang;applyLang();render()}if(m.type==='nakama-scene-snapshot'){sceneConnected=true;if(!m.animate){for(const j of jobs){scene.remove(j.car.root);j.badge.remove()}jobs=[];sceneSlots.clear()}syncScene(m.vehicles,Boolean(m.animate))}if(m.type==='nakama-scene-pause')paused=Boolean(m.paused)});
+window.addEventListener('message',event=>{if(event.origin!==location.origin||event.source!==window.parent||!event.data)return;const m=event.data;if(m.type==='nakama-scene-view'){if(['overview','interior','top','front'].includes(m.action))setView(m.action);else if(['districtMap','roof','cut','follow'].includes(m.action))$(m.action).click()}if(m.lang==='es'||m.lang==='it'){sceneLang=m.lang;applyLang();render()}if(m.type==='nakama-scene-snapshot'){sceneConnected=true;if(!m.animate){for(const j of jobs){scene.remove(j.car.root);j.badge.remove()}jobs=[];sceneSlots.clear()}syncScene(m.vehicles,Boolean(m.animate))}if(m.type==='nakama-scene-pause')paused=Boolean(m.paused)});
+if(window.parent!==window)document.querySelector('.toolbar').style.display='none';
 setInterval(sceneNotify,500);
 
 workshopSurface(renderer,scene,materials);
