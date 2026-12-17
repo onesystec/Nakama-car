@@ -85,10 +85,6 @@ export default function DiagnosiPage() {
   }, []);
   useEffect(() => { if (getAccessToken()) void load(); }, [load]);
 
-  function addLine(kind: Kind, description = "", hours = 0) {
-    setLines((current) => [...current, { kind, description, oem_code: "", quantity: "1", unit_price: "" }]);
-    if (hours) setForm((current) => ({ ...current, labor_hours: Math.round((current.labor_hours + hours) * 10) / 10 }));
-  }
   const setLine = (index: number, change: Partial<Line>) => setLines((current) => current.map((line, i) => (i === index ? { ...line, ...change } : line)));
   const hours = (delta: number) => setForm((current) => ({ ...current, labor_hours: Math.max(0, Math.round((current.labor_hours + delta) * 10) / 10) }));
 
@@ -428,7 +424,7 @@ export default function DiagnosiPage() {
         />
 
 
-        <div className="diagnosis-lines">
+        {lines.length > 0 && <div className="diagnosis-lines">
           {lines.map((line, index) => (
             <div className="diagnosis-line" key={index}>
               <select value={line.kind} onChange={(e) => setLine(index, { kind: e.target.value as Kind })} aria-label={t("Tipo")}>
@@ -441,12 +437,7 @@ export default function DiagnosiPage() {
               <button type="button" className="ghost" aria-label={t("Elimina")} onClick={() => setLines(lines.filter((_, i) => i !== index))}>✕</button>
             </div>
           ))}
-          <div className="choice-chips">
-            <button type="button" onClick={() => addLine("PART")}>＋ {t("Ricambio")}</button>
-            <button type="button" onClick={() => addLine("MATERIAL")}>＋ {t("Materiale")}</button>
-            <button type="button" onClick={() => addLine("SERVICE")}>＋ {t("Lavoro esterno")}</button>
-          </div>
-        </div>
+        </div>}
 
         {message && <p className="hint" role="status">{message}</p>}
         <div className="record-form-actions">
