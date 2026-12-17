@@ -339,8 +339,16 @@ export default function DiagnosiPage() {
             <input required value={form.license_plate} autoCapitalize="characters" autoComplete="off" placeholder="AB123CD"
               onChange={(e) => setForm({ ...form, license_plate: e.target.value.toUpperCase().replace(/[^A-Z0-9 ]/g, "") })} />
           </label>
-          <div className="span-all">
-            <FuelGauge value={form.fuel_level} onChange={(fuel_level) => setForm((current) => ({ ...current, fuel_level }))} />
+          <div className="span-all diagnosis-checkin-row">
+            <FuelGauge compact value={form.fuel_level} onChange={(fuel_level) => setForm((current) => ({ ...current, fuel_level }))} />
+            <CheckInPhotos compact
+              pending={pendingPhotos}
+              onAdd={(photos) => setPendingPhotos((current) => [...current, ...photos].slice(0, 20))}
+              onRemovePending={(key) => setPendingPhotos((current) => current.filter((photo) => { if (photo.key === key) URL.revokeObjectURL(photo.url); return photo.key !== key; }))}
+              saved={savedPhotos}
+              diagnosisId={editing}
+              onRemoveSaved={removeSavedPhoto}
+            />
           </div>
           {known && (
             <div className="known-vehicle vehicle-card">
@@ -413,15 +421,6 @@ export default function DiagnosiPage() {
             {form.labor_hours > 0 && <button type="button" className="ghost" onClick={() => setForm({ ...form, labor_hours: 0 })}>{t("Azzera")}</button>}
           </div>
         </div>
-
-        <CheckInPhotos
-          pending={pendingPhotos}
-          onAdd={(photos) => setPendingPhotos((current) => [...current, ...photos].slice(0, 20))}
-          onRemovePending={(key) => setPendingPhotos((current) => current.filter((photo) => { if (photo.key === key) URL.revokeObjectURL(photo.url); return photo.key !== key; }))}
-          saved={savedPhotos}
-          diagnosisId={editing}
-          onRemoveSaved={removeSavedPhoto}
-        />
 
 
         {lines.length > 0 && <div className="diagnosis-lines">

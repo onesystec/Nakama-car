@@ -11,7 +11,7 @@ function fuelColor(value: number) {
 }
 
 /** Fuel level on arrival: a gauge bar with quick marks (empty, ¼, ½, ¾, full) and a fine slider. */
-export function FuelGauge({ value, onChange }: { value: number | null; onChange: (value: number | null) => void }) {
+export function FuelGauge({ value, onChange, compact = false }: { value: number | null; onChange: (value: number | null) => void; compact?: boolean }) {
   const { t } = useLanguage();
   const shown = value ?? 0;
   return (
@@ -20,22 +20,26 @@ export function FuelGauge({ value, onChange }: { value: number | null; onChange:
         <span>⛽ {t("Carburante all'arrivo")}</span>
         <strong>{value == null ? t("non indicato") : `${value}%`}</strong>
       </div>
-      <div className="fuel-bar" aria-hidden="true">
+      {!compact && <div className="fuel-bar" aria-hidden="true">
         <span style={{ width: `${shown}%`, background: fuelColor(shown) }} />
         {[25, 50, 75].map((mark) => <i key={mark} style={{ left: `${mark}%` }} />)}
-      </div>
+      </div>}
       <input
         type="range" min={0} max={100} step={5} value={shown}
         onChange={(event) => onChange(Number(event.target.value))}
         aria-label={t("Livello carburante in percentuale")}
         aria-valuetext={value == null ? t("non indicato") : `${value}%`}
       />
-      <div className="choice-chips fuel-marks">
+      {compact ? <div className="fuel-endpoints">
+        <span>{t("Vuoto")}</span>
+        {value != null && <button type="button" className="ghost" onClick={() => onChange(null)}>{t("Azzera")}</button>}
+        <span>{t("Pieno")}</span>
+      </div> : <div className="choice-chips fuel-marks">
         {fuelMarks.map(([mark, label]) => (
           <button type="button" key={mark} className={value === mark ? "active" : ""} onClick={() => onChange(mark)}>{t(label)}</button>
         ))}
         {value != null && <button type="button" className="ghost" onClick={() => onChange(null)}>{t("Azzera")}</button>}
-      </div>
+      </div>}
     </div>
   );
 }
@@ -76,7 +80,8 @@ export function DiagnosisPhoto({ diagnosisId, photo, onRemove }: { diagnosisId: 
  * Check-in photos: one button per side of the car (opens the camera on a phone), previews
  * of the new photos, and the ones already saved with the diagnosis.
  */
-export function CheckInPhotos({ pending, onAdd, onRemovePending, saved = [], diagnosisId, onRemoveSaved }: {
+export function CheckInPhotos({ pending, onAdd, onRemovePending, saved = [], diagnosisId, onRemoveSaved, compact = false }: {
+  compact?: boolean;
   pending: PendingPhoto[];
   onAdd: (photos: PendingPhoto[]) => void;
   onRemovePending: (key: string) => void;
@@ -105,7 +110,7 @@ export function CheckInPhotos({ pending, onAdd, onRemovePending, saved = [], dia
   const total = pending.length + saved.length;
   return (
     <div className="checkin-photos">
-      <p className="checkin-title"><strong>📸 {t("Foto all'arrivo")}</strong> · {t("come è entrato il veicolo in officina")}{total ? ` · ${total}` : ""}</p>
+      <p className="checkin-title"><strong>📸 {t("Foto all'arrivo")}</strong>{!compact && <> · {t("come è entrato il veicolo in officina")}</>}{total ? ` · ${total}` : ""}</p>
       <button type="button" className="primary checkin-shoot" onClick={() => camera.current?.click()}>
         📷 {total ? t("Scatta un'altra foto") : t("Scatta foto")}
       </button>
