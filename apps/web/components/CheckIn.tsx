@@ -17,7 +17,7 @@ export function FuelGauge({ value, onChange, compact = false }: { value: number 
   return (
     <div className="fuel-gauge" role="group" aria-label={t("Carburante all'arrivo")}>
       <div className="fuel-gauge-head">
-        <span>⛽ {t("Carburante all'arrivo")}</span>
+        <span>{!compact && "⛽ "}{t(compact ? "Carburante" : "Carburante all'arrivo")}</span>
         <strong>{value == null ? t("non indicato") : `${value}%`}</strong>
       </div>
       {!compact && <div className="fuel-bar" aria-hidden="true">
@@ -109,12 +109,20 @@ export function CheckInPhotos({ pending, onAdd, onRemovePending, saved = [], dia
 
   const total = pending.length + saved.length;
   return (
-    <div className="checkin-photos">
+    <div className={compact ? "checkin-photos compact" : "checkin-photos"}>
+      {compact ? <button type="button" className="checkin-add" onClick={() => gallery.current?.click()} aria-label={t("Aggiungi foto")} title={t("Aggiungi foto")}>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+          <path d="M8 5l1.5-2h5L16 5h4a2 2 0 012 2v12a2 2 0 01-2 2H4a2 2 0 01-2-2V7a2 2 0 012-2z" />
+          <circle cx="12" cy="12" r="4" />
+        </svg>
+        <span className="checkin-add-label">{t("Aggiungi foto")}</span>{total > 0 && <span>{total}</span>}
+      </button> : <>
       <p className="checkin-title"><strong>📸 {t("Foto all'arrivo")}</strong>{!compact && <> · {t("come è entrato il veicolo in officina")}</>}{total ? ` · ${total}` : ""}</p>
       <button type="button" className="primary checkin-shoot" onClick={() => camera.current?.click()}>
         📷 {total ? t("Scatta un'altra foto") : t("Scatta foto")}
       </button>
       <button type="button" className="link-like checkin-gallery" onClick={() => gallery.current?.click()}>🖼 {t("oppure scegli dalla galleria")}</button>
+      </>}
       {oldApp && <p className="hint checkin-old-app">{t("Questa versione dell'app non apre la fotocamera: aggiorna l'app NAKAMA CAR, oppure scatta con la fotocamera del telefono e scegli le foto dalla galleria.")}</p>}
       {/* capture without "multiple": phones open the camera directly instead of the photo picker. */}
       <input ref={camera} type="file" accept="image/*" capture="environment" hidden onChange={picked} />

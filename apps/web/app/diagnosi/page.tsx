@@ -335,11 +335,11 @@ export default function DiagnosiPage() {
           <h2>{editing ? t("Modifica diagnosi") : t("Nuova diagnosi rapida")}</h2>
         </div></div>
         <div className="diagnosis-grid">
-          <label className="plate-field span-all">{t("Targa")}
+          <div className="span-all diagnosis-checkin-row">
+          <label className="plate-field">{t("Targa")}
             <input required value={form.license_plate} autoCapitalize="characters" autoComplete="off" placeholder="AB123CD"
               onChange={(e) => setForm({ ...form, license_plate: e.target.value.toUpperCase().replace(/[^A-Z0-9 ]/g, "") })} />
           </label>
-          <div className="span-all diagnosis-checkin-row">
             <FuelGauge compact value={form.fuel_level} onChange={(fuel_level) => setForm((current) => ({ ...current, fuel_level }))} />
             <CheckInPhotos compact
               pending={pendingPhotos}

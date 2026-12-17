@@ -1844,20 +1844,25 @@ body:has(.modal-backdrop) .chat-bubble-fab, body:has(.modal-backdrop) .chat-bubb
 .checkin-old-app { margin: 0; padding: 10px 12px; border-radius: 10px; background: #fff6e0; color: #6b4a00; }
 [data-theme="dark"] .checkin-old-app { background: #3a3312; color: #f3e6a6; }
 
-/* Compact arrival controls share a row, including on phones. */
-.diagnosis-checkin-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
-.diagnosis-checkin-row > * { min-width: 0; padding: 14px; border-radius: 12px; background: var(--soft, #f4f6f8); }
-.diagnosis-checkin-row .fuel-gauge-head { flex-wrap: wrap; gap: 4px 10px; }
-.fuel-endpoints { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
-.fuel-endpoints button { padding: 0 4px; min-height: 24px; font-size: 12px; }
-.diagnosis-checkin-row .checkin-shoot { height: 44px; font-size: 15px; }
-.diagnosis-checkin-row .checkin-gallery { font-size: 12px; }
-.diagnosis-checkin-row .checkin-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 90px), 1fr)); }
-@media (max-width: 480px) {
-  .diagnosis-checkin-row { gap: 8px; }
-  .diagnosis-checkin-row > * { padding: 10px; }
-  .diagnosis-checkin-row .fuel-gauge-head, .diagnosis-checkin-row .checkin-title { font-size: 12px; }
-  .diagnosis-checkin-row .checkin-shoot { font-size: 13px; }
+/* Plate, fuel and a single photo action form one compact arrival row. */
+.diagnosis-checkin-row { display: grid; grid-template-columns: 160px minmax(150px, 240px) max-content; gap: 18px; align-items: start; }
+.diagnosis-checkin-row > * { min-width: 0; }
+.diagnosis-checkin-row .fuel-gauge { padding: 0; gap: 3px; border-radius: 0; background: none; }
+.diagnosis-checkin-row .fuel-gauge-head { font-size: 13px; gap: 6px; flex-wrap: wrap; }
+.diagnosis-checkin-row .fuel-gauge-head span { font-weight: 400; }
+.fuel-endpoints { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
+.fuel-endpoints button { padding: 0 4px; min-height: 20px; font-size: 11px; }
+.checkin-photos.compact { display: contents; }
+.checkin-add { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 40px; height: 40px; margin-top: 24px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
+.checkin-add:hover { background: var(--soft); }
+.checkin-photos.compact :is(.checkin-grid, .checkin-old-app) { grid-column: 1 / -1; }
+.checkin-photos.compact .checkin-grid { grid-template-columns: repeat(auto-fill, minmax(80px, 100px)); }
+@media (max-width: 600px) {
+  .diagnosis-checkin-row { grid-template-columns: 112px minmax(0, 1fr) 40px; gap: 10px; }
+  .diagnosis-checkin-row .plate-field input { font-size: 18px; letter-spacing: .03em; padding: 10px 6px; }
+  .diagnosis-checkin-row .fuel-gauge-head { font-size: 11px; }
+  .checkin-add-label { display: none; }
+  .checkin-add { padding: 6px; }
 }
 
 /* Customer fleet profile: vehicles by plate with jobs to do and done */
