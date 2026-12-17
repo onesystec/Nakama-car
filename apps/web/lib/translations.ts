@@ -1399,6 +1399,8 @@ Object.assign(spanish, {
   "Cosa hai trovato e cosa va fatto": "Qué encontraste y qué hay que hacer",
   "Ore di lavoro": "Horas de trabajo",
   "Azzera": "Poner a cero",
+  "Richiesta ricambi": "Solicitud de repuestos",
+  "Scrivi i ricambi necessari e le quantità": "Escribe los repuestos necesarios y las cantidades",
   "Aggiunta rapida": "Añadir rápido",
   "tocca per aggiungere (somma anche le ore)": "toca para añadir (también suma las horas)",
   "Codice": "Código",

@@ -1,21 +1,19 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { SectionShell } from "../../components/SectionShell";
 import { useLanguage } from "../../components/LanguageProvider";
 import { apiError, apiFetch, getAccessToken, sessionUser, SessionUser } from "../../lib/api";
-import { mechanicalCatalog } from "../../lib/mechanicalCatalog";
 import { askText } from "../../lib/askText";
 import { VehicleFront } from "../../components/VehicleFront";
 import { TechnicalSheet } from "../../components/TechnicalSheet";
-import { QuickKind, QuickPick, QuickPicker } from "../../components/QuickPicker";
 import { CheckInPhotos, DiagnosisPhoto, FuelGauge, PendingPhoto, SavedPhoto } from "../../components/CheckIn";
 
 type Kind = "PART" | "MATERIAL" | "SERVICE";
 type Line = { kind: Kind; description: string; oem_code: string; quantity: string; unit_price: string };
 type Diagnosis = {
   id: string; diagnosis_number: string; status: "SENT" | "CONVERTED" | "REJECTED"; license_plate: string; work_type: string;
-  mileage: number | null; complaint: string | null; findings: string | null; urgency: string; labor_hours: string; created_at: string;
+  mileage: number | null; complaint: string | null; findings: string | null; parts_request: string | null; urgency: string; labor_hours: string; created_at: string;
   author_name: string; review_note: string | null; customer_name: string | null; case_number: string | null;
   estimate_number: string | null; estimate_id: string | null; estimate_status: string | null; fuel_level: number | null; photos: SavedPhoto[]; repair_case_id: string | null; vehicle: { make: string | null; model: string | null } | null;
   lines: { kind: Kind; description: string; oem_code: string | null; quantity: string; unit_price: string | null }[];
@@ -25,7 +23,7 @@ type KnownVehicle = VehicleData & { license_plate: string; color: string | null;
 type PlateData = VehicleData;
 type Customer = { id: string; first_name?: string | null; last_name?: string | null; company_name?: string | null };
 
-const emptyForm = { license_plate: "", make: "", model: "", work_type: "MECHANICAL", mileage: "", fuel_level: null as number | null, complaint: "", findings: "", urgency: "NORMAL", labor_hours: 0 };
+const emptyForm = { license_plate: "", make: "", model: "", work_type: "MECHANICAL", mileage: "", fuel_level: null as number | null, complaint: "", findings: "", parts_request: "", urgency: "NORMAL", labor_hours: 0 };
 const urgencies = [["LOW", "Bassa"], ["NORMAL", "Normale"], ["HIGH", "Urgente"]] as const;
 const statusNames: Record<string, string> = { SENT: "Inviata all'ufficio", CONVERTED: "Preventivo creato", REJECTED: "Respinta" };
 // Where the estimate made from my diagnosis stands with the customer.
@@ -36,17 +34,6 @@ const customerStage: Record<string, string> = {
   REJECTED: "✖ Il cliente ha rifiutato",
 };
 const kindNames: Record<Kind, string> = { PART: "Ricambio", MATERIAL: "Materiale", SERVICE: "Lavoro esterno" };
-// Body shop quick picks: [part, hours].
-const bodyQuick: [string, number][] = [
-  ["Paraurti anteriore", 2], ["Paraurti posteriore", 2], ["Parafango anteriore", 2.5], ["Portiera", 3], ["Cofano", 2.5],
-  ["Faro anteriore", 0.8], ["Specchietto retrovisore", 0.6], ["Parabrezza", 1.5], ["Verniciatura elemento", 2.5], ["Lucidatura", 1],
-];
-// Materials per area: a mechanic never sees body shop materials, and vice versa.
-const materialQuick: Record<string, string[]> = {
-  MECHANICAL: ["Olio motore", "Liquido freni", "Antigelo", "Grasso", "AdBlue", "Liquido lavavetri", "Sbloccante", "Detergente"],
-  BODY: ["Stucco", "Primer", "Vernice", "Trasparente", "Carta abrasiva", "Nastro di mascheratura", "Diluente", "Detergente"],
-};
-
 /** When the diagnosis came in, e.g. "gio 29/10/2026 · 17:54". */
 function entryDate(value: string) {
   const date = new Date(value);
@@ -78,7 +65,6 @@ export default function DiagnosiPage() {
   const [customerQuery, setCustomerQuery] = useState("");
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [newCustomer, setNewCustomer] = useState<{ type: "PRIVATE" | "COMPANY"; name: string; last: string; phone: string } | null>(null);
-  const [custom, setCustom] = useState<{ id: string; name: string; kind: QuickKind; labor_hours: number; created_by: string | null }[]>([]);
   const manager = Boolean(user?.permissions.includes("estimate.create"));
   const area = user?.work_area ?? null;
   const workType = area || form.work_type;
@@ -98,42 +84,6 @@ export default function DiagnosiPage() {
     return () => window.removeEventListener("nakama-session", sync);
   }, []);
   useEffect(() => { if (getAccessToken()) void load(); }, [load]);
-
-  useEffect(() => {
-    if (!getAccessToken()) return;
-    apiFetch("/quick-items").then(async (response) => { if (response.ok) setCustom(await response.json()); }).catch(() => undefined);
-  }, []);
-
-  // One searchable list: the workshop's own items first, then the built-in catalog and materials.
-  const quickItems = useMemo<QuickPick[]>(() => {
-    const catalog = workType === "BODY"
-      ? [{ group: "Carrozzeria", icon: "🚗", items: bodyQuick.map(([name, hours]) => [name, "PART", hours] as [string, string, number]) }]
-      : mechanicalCatalog;
-    const own: QuickPick[] = custom.map((item) => ({
-      key: `own-${item.id}`, id: item.id, name: item.name, kind: item.kind, hours: item.labor_hours, group: "Aggiunti dall'officina", icon: "⭐",
-      deletable: manager || item.created_by === user?.id,
-    }));
-    const builtIn: QuickPick[] = catalog.flatMap((group) => group.items.map(([name, category, itemHours]) => ({
-      key: `${group.group}-${name}`, name, kind: (category === "PART" ? "PART" : "SERVICE") as QuickKind, hours: itemHours, group: group.group, icon: group.icon,
-    })));
-    const materials: QuickPick[] = (materialQuick[workType] ?? materialQuick.MECHANICAL).map((name) => ({ key: `mat-${name}`, name, kind: "MATERIAL", hours: 0, group: "Materiali", icon: "🧴" }));
-    return [...own, ...builtIn, ...materials];
-  }, [workType, custom, manager, user]);
-
-  async function createQuick(name: string, kind: QuickKind, itemHours: number): Promise<QuickPick | null> {
-    const response = await apiFetch("/quick-items", { method: "POST", body: JSON.stringify({ name, kind, labor_hours: itemHours }) });
-    if (!response.ok) { setMessage(await apiError(response, "Impossibile salvare l'elemento.")); return null; }
-    const item = await response.json();
-    setCustom((current) => [...current.filter((x) => x.id !== item.id), item].sort((a, b) => a.name.localeCompare(b.name)));
-    return { key: `own-${item.id}`, id: item.id, name: item.name, kind: item.kind, hours: item.labor_hours, group: "Aggiunti dall'officina", icon: "⭐" };
-  }
-
-  async function deleteQuick(item: QuickPick) {
-    if (!item.id || !window.confirm(t("Togliere «{name}» dalla lista?").replace("{name}", item.name))) return;
-    const response = await apiFetch(`/quick-items/${item.id}`, { method: "DELETE" });
-    if (response.ok || response.status === 404) setCustom((current) => current.filter((x) => x.id !== item.id));
-    else setMessage(await apiError(response, "Impossibile eliminare."));
-  }
 
   function addLine(kind: Kind, description = "", hours = 0) {
     setLines((current) => [...current, { kind, description, oem_code: "", quantity: "1", unit_price: "" }]);
@@ -176,7 +126,7 @@ export default function DiagnosiPage() {
     autoFilled.current = { make: item.vehicle?.make || "", model: item.vehicle?.model || "" };
     setForm({
       license_plate: item.license_plate, make: item.vehicle?.make || "", model: item.vehicle?.model || "", work_type: item.work_type, mileage: item.mileage ? String(item.mileage) : "", fuel_level: item.fuel_level,
-      complaint: item.complaint || "", findings: item.findings || "", urgency: item.urgency, labor_hours: Number(item.labor_hours),
+      complaint: item.complaint || "", findings: item.findings || "", parts_request: item.parts_request || "", urgency: item.urgency, labor_hours: Number(item.labor_hours),
     });
     setLines(item.lines.map((line) => ({ kind: line.kind, description: line.description, oem_code: line.oem_code || "", quantity: String(Number(line.quantity)), unit_price: line.unit_price ? String(Number(line.unit_price)) : "" })));
     setSavedPhotos(item.photos || []);
@@ -300,7 +250,7 @@ export default function DiagnosiPage() {
     try {
       const body = {
         license_plate: form.license_plate, make: form.make.trim() || null, model: form.model.trim() || null, work_type: workType, mileage: form.mileage ? Number(form.mileage) : null, fuel_level: form.fuel_level,
-        complaint: form.complaint, findings: form.findings, urgency: form.urgency, labor_hours: String(form.labor_hours),
+        complaint: form.complaint, findings: form.findings, parts_request: form.parts_request, urgency: form.urgency, labor_hours: String(form.labor_hours),
         lines: lines.filter((line) => line.description.trim()).map((line) => ({
           kind: line.kind, description: line.description.trim(), oem_code: line.oem_code.trim() || null,
           quantity: line.quantity || "1", unit_price: line.unit_price ? line.unit_price.replace(",", ".") : null,
@@ -471,10 +421,11 @@ export default function DiagnosiPage() {
           {form.labor_hours > 0 && <button type="button" className="ghost" onClick={() => setForm({ ...form, labor_hours: 0 })}>{t("Azzera")}</button>}
         </div>
 
-        <div className="quick-parts">
-          <p className="quick-parts-title"><strong>{t("Aggiunta rapida")}</strong></p>
-          <QuickPicker items={quickItems} onPick={(item) => addLine(item.kind, item.name, item.hours)} onCreate={createQuick} onDelete={deleteQuick} />
-        </div>
+        <label>{t("Richiesta ricambi")}
+          <textarea rows={3} maxLength={8000} value={form.parts_request}
+            onChange={(e) => setForm({ ...form, parts_request: e.target.value })}
+            placeholder={t("Scrivi i ricambi necessari e le quantità")} />
+        </label>
 
         <div className="diagnosis-lines">
           {lines.map((line, index) => (
@@ -522,6 +473,7 @@ export default function DiagnosiPage() {
             <p className="diagnosis-meta">{item.diagnosis_number} · {item.author_name} · {t(item.work_type === "BODY" ? "Carrozzeria" : "Meccanica")}{item.urgency === "HIGH" ? ` · ⚠️ ${t("Urgente")}` : ""}</p>
             {item.complaint && <p><b>{t("Problema")}:</b> {item.complaint}</p>}
             {item.findings && <p><b>{t("Diagnosi")}:</b> {item.findings}</p>}
+            {item.parts_request && <p style={{ whiteSpace: "pre-wrap" }}><b>{t("Richiesta ricambi")}:</b> {item.parts_request}</p>}
             {item.fuel_level != null && (
               <p className="diagnosis-fuel">⛽ {t("Carburante all'arrivo")}: <span className="fuel-bar mini" aria-hidden="true"><span style={{ width: `${item.fuel_level}%`, background: item.fuel_level <= 15 ? "#d93025" : item.fuel_level <= 35 ? "#e0a100" : "#1e9e5a" }} /></span> <b>{item.fuel_level}%</b></p>
             )}
