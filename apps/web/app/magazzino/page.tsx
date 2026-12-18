@@ -510,7 +510,8 @@ function ItemForm({ onBatch, onExisting, item, draft, fixedArea, defaultArea, de
         {notice && <p className="hint" role="status">{t(notice)}</p>}
         {scanning && <Scanner onCode={(code, file) => {
           setScanning(false);
-          setForm((current) => ({...current, barcode: articleBarcode(code) || ""})); setRead(["barcode"]);
+          const barcode = articleBarcode(code);
+          if (barcode) { setForm((current) => ({...current, barcode})); setRead(["barcode"]); }
           if (file) void recognizePhoto(file, code);
           else void apiFetch(`/inventory/lookup?code=${encodeURIComponent(code)}`).then(async (response) => { if (response.ok) onExisting(await response.json()); });
         }} onClose={() => setScanning(false)} />}
@@ -656,11 +657,15 @@ function Scanner({ onCode, onPhoto, onClose }: { onCode: (code: string, photo?: 
   const [error, setError] = useState("");
   const [reading, setReading] = useState(false);
   const done = useRef(false);
+  const stopCamera = useRef<() => void>(() => {});
+  const [photoOnly, setPhotoOnly] = useState(false);
 
   useEffect(() => {
-    let stop = () => {};
+    let cancelled = false;
+    done.current = false;
+    const stop = () => stopCamera.current();
     const hit = (text: string) => {
-      if (done.current || !text.trim()) return;
+      if (cancelled || done.current || !text.trim()) return;
       done.current = true;
       const canvas = document.createElement("canvas");
       const frame = video.current;
@@ -668,45 +673,60 @@ function Scanner({ onCode, onPhoto, onClose }: { onCode: (code: string, photo?: 
         const scale = Math.min(1, 1600 / Math.max(frame.videoWidth, frame.videoHeight));
         canvas.width = Math.round(frame.videoWidth * scale); canvas.height = Math.round(frame.videoHeight * scale);
         canvas.getContext("2d")?.drawImage(frame, 0, 0, canvas.width, canvas.height);
-        canvas.toBlob((blob) => { stop(); onCode(text.trim(), blob ? new File([blob], "scansione.jpg", {type: "image/jpeg"}) : undefined); }, "image/jpeg", 0.88);
+        canvas.toBlob((blob) => {
+          stop();
+          if (!cancelled) onCode(text.trim(), blob ? new File([blob], "scansione.jpg", {type: "image/jpeg"}) : undefined);
+        }, "image/jpeg", 0.88);
       } else { stop(); onCode(text.trim()); }
     };
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      setPhotoOnly(true);
+      return () => { cancelled = true; stop(); };
+    }
     (async () => {
       try {
         const Detector = (window as unknown as { BarcodeDetector?: new () => { detect: (v: HTMLVideoElement) => Promise<{ rawValue: string }[]> } }).BarcodeDetector;
         if (Detector) {
           const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
-          const detector = new Detector();
+          if (cancelled) { stream.getTracks().forEach(track => track.stop()); return; }
           let timer = 0;
-          stop = () => { window.clearInterval(timer); stream.getTracks().forEach((track) => track.stop()); };
+          stopCamera.current = () => { window.clearInterval(timer); stream.getTracks().forEach(track => track.stop()); };
+          const detector = new Detector();
           if (!video.current) return stop();
           video.current.srcObject = stream;
           await video.current.play();
+          if (cancelled || done.current) return stop();
           timer = window.setInterval(async () => {
-            if (!video.current) return;
+            if (cancelled || done.current || !video.current) return;
             const codes = await detector.detect(video.current).catch(() => []);
             if (codes[0]) hit(codes[0].rawValue);
           }, 250);
         } else {
           const { BrowserMultiFormatReader } = await import("@zxing/browser");
-          if (!video.current) return;
+          if (cancelled || !video.current) return;
           const controls = await new BrowserMultiFormatReader().decodeFromConstraints({ video: { facingMode: "environment" } }, video.current, (result) => { if (result) hit(result.getText()); });
-          stop = () => controls.stop();
+          if (cancelled || done.current) { controls.stop(); return; }
+          stopCamera.current = () => controls.stop();
         }
       } catch {
-        setError("Fotocamera non disponibile: usa una foto o scrivi il codice.");
+        stop();
+        if (!cancelled) { setPhotoOnly(true); setError("Fotocamera non disponibile: usa una foto o scrivi il codice."); }
       }
     })();
-    return () => stop();
+    return () => { cancelled = true; stop(); };
   }, []);
 
   async function photo(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = "";
-    if (!file || !onPhoto) return;
+    if (!file) return;
+    stopCamera.current();
+    setPhotoOnly(true);
+    if (!onPhoto) { done.current = true; onCode("", file); return; }
     setReading(true); setError("");
     try {
       const result = await readPhoto(file);
+      if (!result.values && result.message) throw new Error(t(result.message));
       done.current = true;
       onPhoto(result);
     } catch (e) {
@@ -720,16 +740,17 @@ function Scanner({ onCode, onPhoto, onClose }: { onCode: (code: string, photo?: 
     <div className="modal-backdrop stock-scanner-backdrop" onClick={onClose}>
       <section className="panel stock-dialog small stock-scanner" role="dialog" aria-modal="true" aria-label={t("Scansiona")} onClick={(e) => e.stopPropagation()}>
         <header className="stock-dialog-head"><div><h2>{t("Scansiona")}</h2></div><button type="button" className="secondary" onClick={onClose}>{t("Chiudi")}</button></header>
-        <div className="stock-camera"><video ref={video} muted playsInline /><i aria-hidden="true" /></div>
+        {!photoOnly && <div className="stock-camera"><video ref={video} muted playsInline /><i aria-hidden="true" /></div>}
+        {photoOnly && <p className="hint">{t("Scatta una foto del codice o dell’etichetta: il lettore cercherà l’articolo.")}</p>}
         {error && <p className="record-error" role="alert">{t(error)}</p>}
-        <form className="stock-manual" onSubmit={(e) => { e.preventDefault(); if (manual.trim()) { done.current = true; onCode(manual.trim()); } }}>
-          <input value={manual} onChange={(e) => setManual(e.target.value)} placeholder={t("Codice")} aria-label={t("Codice")} />
-          <button className="primary" disabled={!manual.trim()}>{t("Cerca")}</button>
+        <form className="stock-manual" onSubmit={(e) => { e.preventDefault(); if (manual.trim() && !reading) { done.current = true; stopCamera.current(); onCode(manual.trim()); } }}>
+          <input disabled={reading} value={manual} onChange={(e) => setManual(e.target.value)} placeholder={t("Codice")} aria-label={t("Codice")} />
+          <button className="primary" disabled={reading || !manual.trim()}>{t("Cerca")}</button>
         </form>
-        {onPhoto && <>
-          <button type="button" className="secondary" disabled={reading} onClick={() => fileRef.current?.click()}>{reading ? t("Lettura…") : `◉ ${t("Leggi da foto")}`}</button>
+        <>
+          <button type="button" className="secondary" disabled={reading} onClick={() => fileRef.current?.click()}>{reading ? t("Lettura…") : `◉ ${t(photoOnly ? "Scatta foto del codice" : "Leggi da foto")}`}</button>
           <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => void photo(e)} />
-        </>}
+        </>
       </section>
     </div>
   );
