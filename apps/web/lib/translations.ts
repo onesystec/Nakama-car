@@ -2231,3 +2231,8 @@ Object.assign(spanish, {
   "Le foto del gruppo appartengono ad articoli diversi. Separale e riprova.": "Las fotos del grupo pertenecen a artículos diferentes. Sepáralas y vuelve a intentarlo.",
   "Dati diversi tra le foto: controlla i campi vuoti prima di salvare.": "Hay datos diferentes entre las fotos: revisa los campos vacíos antes de guardar."
 });
+
+Object.assign(spanish, {
+  "Scatta una foto del codice o dell’etichetta: il lettore cercherà l’articolo.": "Toma una foto del código o de la etiqueta: el lector buscará el artículo.",
+  "Scatta foto del codice": "Fotografiar el código"
+});
