@@ -2212,3 +2212,22 @@ Object.assign(spanish, {
   "Nessun tuo veicolo in officina in questo momento.": "Ninguno de tus vehículos está en el taller en este momento.",
   "Vista 3D dell'officina": "Vista 3D del taller",
 });
+
+Object.assign(spanish, {
+  "Seleziona al massimo 20 foto alla volta.": "Selecciona como máximo 20 fotos por vez.",
+  "Aprire il caricamento multiplo? I dati non salvati di questa scheda verranno scartati.": "¿Abrir la carga múltiple? Se descartarán los datos sin guardar de esta ficha.",
+  "Carica foto (anche più di una)": "Subir fotos (una o varias)",
+  "Carica più foto": "Subir varias fotos",
+  "Una foto per articolo. Se più foto mostrano lo stesso ricambio, assegna lo stesso gruppo. Nulla viene salvato senza la tua revisione.": "Una foto por artículo. Si varias fotos muestran el mismo repuesto, asigna el mismo grupo. Nada se guarda sin tu revisión.",
+  "Gruppo": "Grupo",
+  "Leggi le foto": "Leer las fotos",
+  "articoli salvati": "artículos guardados",
+  "Articolo da verificare": "Artículo por revisar",
+  "foto": "fotos",
+  "Articolo già presente": "Artículo ya registrado",
+  "Salvato": "Guardado",
+  "Verifica": "Revisar",
+  "Modifica gruppi": "Cambiar grupos",
+  "Le foto del gruppo appartengono ad articoli diversi. Separale e riprova.": "Las fotos del grupo pertenecen a artículos diferentes. Sepáralas y vuelve a intentarlo.",
+  "Dati diversi tra le foto: controlla i campi vuoti prima di salvare.": "Hay datos diferentes entre las fotos: revisa los campos vacíos antes de guardar."
+});

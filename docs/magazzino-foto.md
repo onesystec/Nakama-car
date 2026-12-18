@@ -15,3 +15,9 @@ Il progetto locale conserva la configurazione dei propri avviatori: questo cambi
 ## Verifica
 
 Le prove automatiche simulano OpenAI: controllo richiesta strutturata, risposta incompleta/errori, riconoscimento incerto e riuso dell’articolo senza IA. Il tempo effettivo richiede una misura con dispositivo e connessione reali.
+
+## Caricamento multiplo
+
+Da Nuovo articolo, Carica foto permette di selezionare fino a 20 foto. Il cliente assegna lo stesso gruppo alle immagini dello stesso articolo prima della lettura. Le foto vengono elaborate in sequenza; non esistono salvataggi automatici. Si controlla ogni scheda prima di Salva. Prezzi e quantità restano manuali: il numero di foto non è una quantità a magazzino.
+
+Gruppi con lo stesso codice a barre, oppure la stessa marca e codice articolo, vengono riuniti; un nome generico non basta. I campi discordanti restano vuoti per la verifica. Un articolo già presente apre la sua scheda. Alla chiusura si liberano le anteprime locali; nel magazzino resta una sola miniatura per articolo. Chiudere durante la lettura interrompe la coda dopo la richiesta già in corso.

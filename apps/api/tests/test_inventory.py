@@ -215,3 +215,22 @@ def test_openai_bad_responses_do_not_produce_article_guesses(monkeypatch):
     monkeypatch.setattr(httpx, "post", lambda *a, **k: httpx.Response(429, request=httpx.Request("POST", "https://api.openai.com/v1/responses")))
     with pytest.raises(LibrettoError, match="Limite o credito OpenAI"):
         stock_photo.read_article(b"test-no-network")
+
+
+def test_qr_url_never_overrides_product_barcode(client, monkeypatch):
+    from app.services import stock_photo
+    from app.core.config import get_settings
+    c, _, _ = client
+    monkeypatch.setattr(get_settings(), "openai_api_key", SecretStr("test-only"))
+    url = "http://aam-europe.contitech.de/pic.cshtml?ID=4PK1022%20EL"
+    monkeypatch.setattr(stock_photo, "read_article", lambda jpeg: {"name":"Cinghia Poly-V", "code":"4 PK 1022 ELAST", "barcode":"4010858000001"})
+    result = c.post("/api/v1/inventory/read-photo", json={"image":photo_b64(), "barcode":url}).json()
+    assert result["values"]["barcode"] == "4010858000001"
+    monkeypatch.setattr(stock_photo, "read_article", lambda jpeg: {"name":"Cinghia Poly-V", "barcode":url})
+    result = c.post("/api/v1/inventory/read-photo", json={"image":photo_b64(), "barcode":url}).json()
+    assert result["values"]["barcode"] is None
+    monkeypatch.setattr(get_settings(), "openai_api_key", None)
+    result = c.post("/api/v1/inventory/read-photo", json={"image":photo_b64(), "barcode":url}).json()
+    assert result["values"] is None
+    assert stock_photo._clean("barcode", url) is None
+    assert stock_photo._clean("barcode", "5 901655 240344") == "5901655240344"

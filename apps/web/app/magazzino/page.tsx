@@ -1,4 +1,6 @@
 "use client";
+import { mergePhotoValues, photoIdentity } from "../../lib/inventoryPhotos";
+import { articleBarcode } from "../../lib/articleBarcode";
 
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { SectionShell } from "../../components/SectionShell";
@@ -66,13 +68,14 @@ async function decodePhotoCode(image: HTMLImageElement): Promise<string | null> 
   if (Detector) {
     try {
       const codes = await new Detector().detect(image);
-      if (codes[0]?.rawValue) return codes[0].rawValue.trim().slice(0, 120);
+      const code = codes.map((entry) => articleBarcode(entry.rawValue)).find(Boolean);
+      if (code) return code;
     } catch { /* The local decoder below also handles browsers without BarcodeDetector. */ }
   }
   try {
     const { BrowserMultiFormatReader } = await import("@zxing/browser");
     const result = await new BrowserMultiFormatReader().decodeFromImageElement(image);
-    return result.getText().trim().slice(0, 120) || null;
+    return articleBarcode(result.getText());
   } catch { return null; }
 }
 
@@ -81,7 +84,7 @@ async function readPhoto(file: File, knownCode?: string): Promise<PhotoReading> 
   const image = new Image();
   image.src = imageData;
   await image.decode();
-  const barcode = knownCode || await decodePhotoCode(image);
+  const barcode = articleBarcode(knownCode) || await decodePhotoCode(image);
   if (barcode) {
     const lookup = await apiFetch(`/inventory/lookup?code=${encodeURIComponent(barcode)}`);
     if (lookup.ok) {
@@ -111,6 +114,7 @@ export default function MagazzinoPage() {
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<Editing>(null);
+  const [batchFiles, setBatchFiles] = useState<File[]>([]);
   const [moving, setMoving] = useState<{ item: Item; kind: Kind } | null>(null);
   const [scanning, setScanning] = useState(false);
 
@@ -151,6 +155,7 @@ export default function MagazzinoPage() {
 
   // What the camera read: the article if we have it, otherwise a new one with that code.
   async function found(code: string, reading?: PhotoReading, file?: File) {
+    code = articleBarcode(code) || "";
     setScanning(false);
     if (reading?.existing_item) { setEditing({item: reading.existing_item}); return; }
     const response = code ? await apiFetch(`/inventory/lookup?code=${encodeURIComponent(code)}`) : null;
@@ -280,12 +285,13 @@ export default function MagazzinoPage() {
           )}
 
           {editing && (
-            <ItemForm onExisting={(existing) => setEditing({item: existing})} key={"item" in editing ? editing.item.id : "new"} item={"item" in editing ? editing.item : null} draft={"draft" in editing ? editing.draft : {}}
+            <ItemForm onBatch={(files) => { setEditing(null); setBatchFiles(files); }} onExisting={(existing) => setEditing({item: existing})} key={"item" in editing ? editing.item.id : "new"} item={"item" in editing ? editing.item : null} draft={"draft" in editing ? editing.draft : {}}
               fixedArea={fixedArea} defaultArea={area || "MECHANICAL"} defaultCategory="" canManage={canManage}
               movements={"item" in editing ? movements.filter((row) => row.item_id === editing.item.id) : []}
               onMove={(kind) => { if ("item" in editing) { setMoving({ item: editing.item, kind }); setEditing(null); } }}
               onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void load(); }} />
           )}
+          {batchFiles.length > 0 && <PhotoBatch files={batchFiles} fixedArea={fixedArea} defaultArea={area || "MECHANICAL"} canManage={canManage} onClose={() => setBatchFiles([])} onChanged={() => void load()} />}
           {scanning && <Scanner onCode={(code, file) => void found(code, undefined, file)} onPhoto={(reading) => void found(reading.values?.barcode || reading.values?.code || "", reading)} onClose={() => setScanning(false)} />}
           {moving && <MovementForm item={moving.item} kind={moving.kind} onClose={() => setMoving(null)} onSaved={() => { setMoving(null); void load(); }} />}
         </div>
@@ -294,10 +300,111 @@ export default function MagazzinoPage() {
   );
 }
 
-function ItemForm({ onExisting, item, draft, fixedArea, defaultArea, defaultCategory, canManage, movements, onMove, onClose, onSaved }: {
+type BatchEntry = { reading?: PhotoReading; error?: string; saved?: boolean; conflicts?: string[]; count: number };
+function PhotoBatch({ files, fixedArea, defaultArea, canManage, onClose, onChanged }: {
+  files: File[]; fixedArea: Area | null; defaultArea: Area; canManage: boolean; onClose: () => void; onChanged: () => void;
+}) {
+  const { t } = useLanguage();
+  const [groups, setGroups] = useState(() => files.map((_, i) => String(i)));
+  const [entries, setEntries] = useState<BatchEntry[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [existing, setExisting] = useState<Item | null>(null);
+  const [thumbnails, setThumbnails] = useState<string[]>([]);
+  const stopped = useRef(false);
+  useEffect(() => {
+    stopped.current = false;
+    // Local temporary previews are released as soon as the batch closes.
+    const urls = files.map(file => URL.createObjectURL(file)); setThumbnails(urls);
+    return () => { stopped.current = true; urls.forEach(URL.revokeObjectURL); };
+  }, [files]);
+  const close = () => { stopped.current = true; onClose(); };
+  const fileGroups = Array.from(new Set(groups)).map(group => files.filter((_, i) => groups[i] === group));
+  async function process() {
+    setBusy(true); setProgress(0);
+    const result: BatchEntry[] = [];
+    let completed = 0;
+    for (const group of fileGroups) {
+      const readings: PhotoReading[] = [];
+      let error = "";
+      for (const file of group) {
+        if (stopped.current) return;
+        try {
+          const reading = await readPhoto(file);
+          if (!reading.values && reading.message) throw new Error(t(reading.message));
+          readings.push(reading);
+        } catch (e) { error = e instanceof Error ? e.message : t("Impossibile leggere la foto."); }
+        if (stopped.current) return;
+        setProgress(++completed);
+      }
+      if (error) { result.push({error, count: group.length}); continue; }
+      const existingItems = readings.flatMap(r => r.existing_item ? [r.existing_item] : []);
+      if (new Set(existingItems.map(item => item.id)).size > 1) {
+        result.push({error: t("Le foto del gruppo appartengono ad articoli diversi. Separale e riprova."), count: group.length}); continue;
+      }
+      const { values, conflicts } = mergePhotoValues(readings.map(r => r.values || {}));
+      const reading: PhotoReading = { ...readings[0], values,
+        photo: readings.find(r => r.photo)?.photo || "", existing_item: existingItems[0],
+        message: conflicts.length ? "Dati diversi tra le foto: controlla i campi vuoti prima di salvare." : readings.find(r => r.message)?.message };
+      const identity = reading.existing_item?.id || photoIdentity(values);
+      const duplicate = identity ? result.find(entry => entry.reading && (entry.reading.existing_item?.id || photoIdentity(entry.reading.values || {})) === identity) : undefined;
+      if (duplicate?.reading) {
+        const merged = mergePhotoValues([duplicate.reading.values || {}, values]);
+        duplicate.conflicts = Array.from(new Set([...(duplicate.conflicts || []), ...merged.conflicts]));
+        for (const field of duplicate.conflicts) merged.values[field] = null;
+        duplicate.reading.values = merged.values;
+        duplicate.count += group.length;
+        if (merged.conflicts.length) duplicate.reading.message = "Dati diversi tra le foto: controlla i campi vuoti prima di salvare.";
+      } else result.push({reading, conflicts, count: group.length});
+    }
+    if (!stopped.current) { setEntries(result); setBusy(false); }
+  }
+  const current = selected === null ? null : entries?.[selected];
+  return <>
+    <div className="modal-backdrop" onClick={close}>
+      <section className="panel stock-dialog stock-photo-batch" role="dialog" aria-modal="true" aria-label={t("Carica più foto")} onClick={e => e.stopPropagation()}>
+        <header className="stock-dialog-head"><h2>{t("Carica più foto")}</h2><button className="secondary" onClick={close}>{t("Chiudi")}</button></header>
+        <p className="hint">{t("Una foto per articolo. Se più foto mostrano lo stesso ricambio, assegna lo stesso gruppo. Nulla viene salvato senza la tua revisione.")}</p>
+        {!entries && !busy && <>
+          {files.map((file, i) => <div className="stock-batch-row" key={i}>
+            <img src={thumbnails[i]} alt="" /><span>{file.name}</span>
+            <label>{t("Gruppo")}<select value={groups[i]} onChange={e => setGroups(old => old.map((value, j) => i === j ? e.target.value : value))}>
+              {files.map((_, group) => <option key={group} value={String(group)}>{group + 1}</option>)}
+            </select></label>
+          </div>)}
+          <button className="primary" onClick={() => void process()}>{t("Leggi le foto")} ({files.length})</button>
+        </>}
+        {busy && <p role="status">{t("Lettura…")} {progress}/{files.length}</p>}
+        {entries && <>
+          <p role="status">{entries.filter(e => e.saved).length}/{entries.length} {t("articoli salvati")}</p>
+          {entries.map((entry, i) => <div className="stock-batch-row" key={i}>
+            {entry.reading?.photo && <img src={entry.reading.photo} alt="" />}
+            <div><strong>{entry.reading?.values?.name || t("Articolo da verificare")}</strong><small>{entry.count} {t("foto")}</small>
+              {entry.error && <p role="alert">{entry.error}</p>}
+              {entry.reading?.message && <p>{t(entry.reading.message)}</p>}
+              {entry.reading?.existing_item && <small>{t("Articolo già presente")}</small>}
+            </div>
+            <button className="secondary" disabled={entry.saved} onClick={() => {setSelected(i); setExisting(entry.reading?.existing_item || null);}}>{t(entry.saved ? "Salvato" : "Verifica")}</button>
+          </div>)}
+          <button className="secondary" onClick={() => {setEntries(null); setProgress(0);}}>{t("Modifica gruppi")}</button>
+        </>}
+      </section>
+    </div>
+    {current && <ItemForm key={String(selected) + (existing?.id || "new")} item={existing} draft={{...current.reading?.values, photo:current.reading?.photo} as Partial<Item>}
+      fixedArea={fixedArea} defaultArea={defaultArea} defaultCategory="" canManage={canManage} movements={[]}
+      onExisting={setExisting} onClose={() => setSelected(null)} onSaved={() => {
+        setEntries(old => old?.map((entry, i) => i === selected ? {...entry, saved:true} : entry) || null);
+        setSelected(null); onChanged();
+      }} />}
+  </>;
+}
+
+function ItemForm({ onBatch, onExisting, item, draft, fixedArea, defaultArea, defaultCategory, canManage, movements, onMove, onClose, onSaved }: {
+  onBatch?: (files: File[]) => void;
   onExisting: (item: Item) => void;
   item: Item | null; draft: Partial<Item>; fixedArea: Area | null; defaultArea: Area; defaultCategory: string; canManage: boolean; movements: Movement[];
-  onMove: (kind: Kind) => void; onClose: () => void; onSaved: () => void;
+  onMove?: (kind: Kind) => void; onClose: () => void; onSaved: () => void;
 }) {
   const { t } = useLanguage();
   const start = item || draft;
@@ -319,9 +426,14 @@ function ItemForm({ onExisting, item, draft, fixedArea, defaultArea, defaultCate
   const touched = useRef(new Set<string>());
 
   async function takePhoto(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
+    const files = Array.from(event.target.files || []);
     event.target.value = "";
-    if (file) await recognizePhoto(file);
+    if (files.length > 20) { setError("Seleziona al massimo 20 foto alla volta."); return; }
+    if (files.length > 1 && onBatch) {
+      if ((form.name || photo || touched.current.size) && !confirm(t("Aprire il caricamento multiplo? I dati non salvati di questa scheda verranno scartati."))) return;
+      onBatch(files); return;
+    }
+    if (files[0]) await recognizePhoto(files[0]);
   }
 
   async function recognizePhoto(file: File, knownCode?: string) {
@@ -376,7 +488,7 @@ function ItemForm({ onExisting, item, draft, fixedArea, defaultArea, defaultCate
           <div><h2>{item ? item.name : form.name || t("Nuovo articolo")}</h2>{item && <p>{t("In magazzino")}: <strong>{qty(item.quantity, item.unit)}</strong> · {t("Valore")} {formatMoney(item.value)}</p>}</div>
           <button type="button" className="secondary" onClick={onClose}>{t("Chiudi")}</button>
         </header>
-        {item && (
+        {item && onMove && (
           <div className="stock-dialog-actions">
             <button type="button" className="stock-in" onClick={() => onMove("IN")}>+ {t("Carico")}</button>
             <button type="button" className="stock-out" disabled={n(item.quantity) <= 0} onClick={() => onMove("OUT")}>− {t("Scarico")}</button>
@@ -387,18 +499,18 @@ function ItemForm({ onExisting, item, draft, fixedArea, defaultArea, defaultCate
           {photo ? <img src={photo} alt={form.name} /> : <i aria-hidden="true">▣</i>}
           <div>
             <button type="button" className="primary" disabled={reading} onClick={() => fileRef.current?.click()}>{reading ? t("Lettura…") : `◉ ${t("Scatta foto articolo")}`}</button>
-            <button type="button" className="secondary" disabled={reading} onClick={() => galleryRef.current?.click()}>{t("Carica foto articolo")}</button>
+            <button type="button" className="secondary" disabled={reading} onClick={() => galleryRef.current?.click()}>{t(onBatch && !item ? "Carica foto (anche più di una)" : "Carica foto articolo")}</button>
             <button type="button" className="secondary" onClick={() => setScanning(true)}>▣ {t("Scansiona codice")}</button>
             {photo && <button type="button" className="ghost" onClick={() => setPhoto("")}>{t("Togli foto")}</button>}
             <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => void takePhoto(e)} />
-            <input ref={galleryRef} type="file" accept="image/*" hidden onChange={(e) => void takePhoto(e)} />
+            <input ref={galleryRef} type="file" accept="image/*" multiple={!!onBatch && !item} hidden onChange={(e) => void takePhoto(e)} />
             <p className="hint">{t("La foto propone nome, marca e codici leggibili. Prezzi e quantità restano da inserire.")}</p>
           </div>
         </div>
         {notice && <p className="hint" role="status">{t(notice)}</p>}
         {scanning && <Scanner onCode={(code, file) => {
           setScanning(false);
-          setForm((current) => ({...current, barcode: code})); setRead(["barcode"]);
+          setForm((current) => ({...current, barcode: articleBarcode(code) || ""})); setRead(["barcode"]);
           if (file) void recognizePhoto(file, code);
           else void apiFetch(`/inventory/lookup?code=${encodeURIComponent(code)}`).then(async (response) => { if (response.ok) onExisting(await response.json()); });
         }} onClose={() => setScanning(false)} />}
