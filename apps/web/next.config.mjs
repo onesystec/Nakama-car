@@ -39,7 +39,7 @@ function securityHeaders(api) {
     "font-src 'self' data:",
     "media-src 'self' data: blob:",
     "worker-src 'self' blob:",
-    `connect-src 'self' ${apiOrigin}${dev ? " ws: http://localhost:*" : ""}`.trim(),
+    `connect-src 'self' blob: ${apiOrigin}${dev ? " ws: http://localhost:*" : ""}`.trim(),
     // Only this site may show it in a frame (the 3D workshop is a same-site iframe).
     "frame-ancestors 'self'",
     "frame-src 'self' blob:",

@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { useLanguage } from "../../../components/LanguageProvider";
-import { whatsappNumber } from "../../../components/CaseTracking";
 import { API_URL, apiError, apiFetch, formatMoney, getAccessToken, openProtectedFile } from "../../../lib/api";
 
 type PreviewLine = {
@@ -80,8 +79,8 @@ export default function EstimatePreviewPage() {
           }
         }
       }
-      const phone = whatsappNumber(shared.customer_phone || data.customer.phone);
-      window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
+      // No fixed number: WhatsApp lets the user pick the chat or contact.
+      window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
     } catch (e) {
       setError(t(e instanceof Error ? e.message : "Errore di connessione."));
     } finally {
