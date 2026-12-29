@@ -137,6 +137,7 @@ class CustomerUpdate(BaseModel):
 
 class VehicleUpdate(BaseModel):
     customer_id: UUID | None = None
+    license_plate: str | None = Field(default=None, max_length=20)
     vin: str | None = Field(default=None, max_length=32)
     make: str | None = None
     model: str | None = None

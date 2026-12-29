@@ -211,6 +211,25 @@ def update_vehicle(
         if owner is None:
             raise HTTPException(status_code=404, detail="Customer not found")
     changes = payload.model_dump(exclude_unset=True)
+    if "license_plate" in changes:
+        # Correcting a mistyped plate: same rules as creation, and never a plate already in the workshop.
+        plate = (changes.pop("license_plate") or "").strip().upper()
+        if plate and plate != vehicle.license_plate:
+            if not 5 <= len(re.sub(r"[^A-Z0-9]", "", plate)) <= 8:
+                raise HTTPException(status_code=422, detail="Invalid plate")
+            duplicate = db.scalar(
+                select(Vehicle.id).where(
+                    Vehicle.tenant_id == auth.tenant_id,
+                    Vehicle.id != vehicle.id,
+                    func.upper(Vehicle.license_plate) == plate,
+                )
+            )
+            if duplicate:
+                raise HTTPException(status_code=409, detail="Vehicle plate already exists")
+            record_audit(db, tenant_id=auth.tenant_id, user_id=auth.user_id, entity_type="vehicle", entity_id=vehicle.id,
+                         action="plate_changed", old_value={"license_plate": vehicle.license_plate}, new_value={"license_plate": plate})
+            db.execute(update(Diagnosis).where(Diagnosis.vehicle_id == vehicle.id).values(license_plate=plate))
+            vehicle.license_plate = plate
     if changes.get("vehicle_category", "") is None:
         # The category is mandatory; an empty value keeps the current one.
         changes.pop("vehicle_category")

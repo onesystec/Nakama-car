@@ -31,7 +31,7 @@ const config: Record<Kind, {it: string; es: string; permission: string; fields: 
     {key:"pec",it:"PEC",es:"PEC",type:"email",max:255}, {key:"sdi",it:"Codice SDI",es:"Código SDI",max:16}, {key:"notes",it:"Note",es:"Notas",type:"textarea"},
   ]},
   vehicles: {it:"Veicoli",es:"Vehículos",permission:"vehicle.write",fields:[
-    {key:"license_plate",it:"Targa",es:"Matrícula",required:true,max:20,readOnly:true}, {key:"vin",it:"VIN",es:"VIN",max:32},
+    {key:"license_plate",it:"Targa",es:"Matrícula",required:true,max:20}, {key:"vin",it:"VIN",es:"VIN",max:32},
     {key:"make",it:"Marca",es:"Marca",max:120}, {key:"model",it:"Modello",es:"Modelo",max:120}, {key:"version",it:"Versione",es:"Versión",max:160},
     {key:"year",it:"Anno",es:"Año",type:"number",min:1886,max:2100}, {key:"mileage",it:"Chilometri",es:"Kilómetros",type:"number",min:0},
     {key:"vehicle_category",it:"Tipo veicolo",es:"Tipo de vehículo",options:["CAR","VAN","TRUCK","TRACTOR","TRAILER","BUS","MOTORCYCLE","OTHER"],required:true,editable:true},
@@ -168,9 +168,14 @@ export function RecordDirectory({kind}: {kind: Kind}) {
       if(kind==="customers" && ((draft.customer_type==="COMPANY"&&!draft.company_name?.trim())||(draft.customer_type!=="COMPANY"&&!draft.first_name?.trim()&&!draft.last_name?.trim()))) {
         throw new Error(words("Inserisci il nome del cliente o la ragione sociale.","Introduce el nombre del cliente o la razón social."));
       }
+      if(kind==="vehicles"&&selected.id){
+        // A corrected plate changes it everywhere the vehicle appears: ask before saving.
+        const before=String(selected.license_plate||"").trim().toUpperCase(),after=(draft.license_plate||"").trim().toUpperCase();
+        if(before&&after!==before&&!window.confirm(words(`Cambiare la targa da ${before} a ${after}?`,`¿Cambiar la matrícula de ${before} a ${after}?`))){setSaving(false);return;}
+      }
       const payload=Object.fromEntries(definition.fields.filter(f=>!(selected.id&&(f.readOnly||f.key==="customer_type"))).map(f=>{
         const value=(draft[f.key]||(f.options?f.options[0]:"")).trim();
-        return [f.key,value===""?null:f.type==="number"?Number(value):f.key==="country"?value.toUpperCase():value];
+        return [f.key,value===""?null:f.type==="number"?Number(value):f.key==="country"||f.key==="license_plate"?value.toUpperCase():value];
       }));
       const saved=await read<RecordData>(`/${kind}${selected.id?`/${selected.id}`:""}`,{method:selected.id?"PATCH":"POST",body:JSON.stringify(payload)});
       // New customer with a fleet contract: create the contract too and open the profile, where it shows.
