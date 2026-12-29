@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>NSCameraUsageDescription</key>
+	<string>NAKAMA CAR usa la fotocamera per le foto del veicolo, dei danni e dei documenti.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>NAKAMA CAR accede alle foto per allegarle a pratiche e preventivi.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>NAKAMA CAR salva nella libreria le immagini che scegli di conservare.</string>
+	<key>CFBundleDisplayName</key>
+	<string>NAKAMA CAR</string>
+</dict>
+</plist>
