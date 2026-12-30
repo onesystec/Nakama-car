@@ -2784,3 +2784,9 @@ a.status-chip { text-decoration: none; }
 .stock-batch-row label { display: grid; gap: 3px; font-size: 12px; }
 .stock-batch-row p { font-size: 12px; margin: 4px 0; }
 .stock-batch-row select, .stock-batch-row button { min-height: 40px; }
+/* «Modifica veicolo» inside estimate rows and the estimate header */
+.vehicle-edit-button { padding: 4px 10px; font-size: 12px; min-height: 0; width: fit-content; }
+.vehicle-edit-box { gap: 12px; }
+.vehicle-edit-box input { width: 100%; min-height: 42px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); font: inherit; font-weight: 400; }
+.vehicle-edit-box label { font-size: 13px; }
+.estimate-car { font-size: 13px; font-weight: 600; }

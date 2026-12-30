@@ -1,6 +1,11 @@
 export type Language = "it" | "es";
 
 export const spanish: Record<string, string> = {
+  "Modifica veicolo": "Editar vehículo",
+  "Inserisci la targa.": "Introduce la matrícula.",
+  "Cambiare la targa da {old} a {new}?": "¿Cambiar la matrícula de {old} a {new}?",
+  "Veicolo non trovato.": "Vehículo no encontrado.",
+  "Salvataggio non riuscito.": "No se pudo guardar.",
   "Installazione GPS ONE TRACK": "Instalación de GPS ONE TRACK",
   "Gestita": "Gestionada",
   "Segna come gestita": "Marcar como gestionada",

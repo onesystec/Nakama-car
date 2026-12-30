@@ -226,6 +226,7 @@ def list_estimates(
         item = EstimateListItem.model_validate(estimate)
         item.case_number = case.case_number
         item.plate = vehicle.license_plate
+        item.vehicle_name = short_vehicle_name(vehicle.make, vehicle.model, vehicle.version)
         item.customer_name = customer_display_name(customer)
         item.contract_name = contract.name if contract else None
         diagnosis = diagnoses.get(estimate.id)
