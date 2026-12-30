@@ -23,3 +23,14 @@ def test_make_and_model_can_be_typed_by_hand(client):
     vehicle = c.post("/api/v1/vehicles", json={"license_plate": "AB123CD"}).json()
     saved = c.patch(f"/api/v1/vehicles/{vehicle['id']}", json={"make": "Fiat", "model": "Ducato"}).json()
     assert (saved["make"], saved["model"], saved["license_plate"]) == ("Fiat", "Ducato", "AB123CD")
+
+
+def test_estimate_list_shows_corrected_plate_and_car(client):
+    from test_deletions import started_case
+
+    c, _, _ = client
+    _, vehicle, _ = started_case(c)
+    assert c.patch(f"/api/v1/vehicles/{vehicle['id']}", json={"license_plate": "XY987ZW", "make": "Fiat", "model": "Ducato", "mileage": 120500}).status_code == 200
+    rows = c.get("/api/v1/estimates").json()
+    mine = [row for row in rows if row["plate"] == "XY987ZW"]
+    assert mine and mine[0]["vehicle_name"] == "Fiat Ducato"

@@ -80,6 +80,7 @@ class EstimateRead(BaseModel):
 class EstimateListItem(EstimateRead):
     case_number: str = ""
     plate: str = ""
+    vehicle_name: str | None = None
     customer_name: str = ""
     contract_name: str | None = None
     created_at: datetime | None = None

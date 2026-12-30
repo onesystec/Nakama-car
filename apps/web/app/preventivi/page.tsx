@@ -6,6 +6,7 @@ import { useLanguage } from "../../components/LanguageProvider";
 import { apiError, apiFetch, estimateTone, formatMoney, getAccessToken, hasPermission, hidesEstimates, homeFor, openProtectedFile, sessionUser } from "../../lib/api";
 import { whatsappNumber } from "../../components/CaseTracking";
 import { EstimateChip } from "../../components/EstimateChip";
+import { VehicleQuickEdit } from "../../components/VehicleQuickEdit";
 import { missingPriceFields, money, priceLine } from "../../lib/estimatePricing";
 
 type Estimate = {
@@ -24,6 +25,7 @@ type Estimate = {
   parts_markup_percent?: string;
   case_number?: string;
   plate?: string;
+  vehicle_name?: string | null;
   customer_name?: string;
   contract_name?: string | null;
   created_at?: string | null;
@@ -259,7 +261,7 @@ export default function PreventiviPage() {
             {busy ? <div className="empty-state">{t("Caricamento…")}</div> : items.length === 0 ? <div className="empty-state">{t("Nessun preventivo.")}</div> : items.map((x) => (
               <div className={`data-table estimates${estimateTone(x.status) ? ` tone-${estimateTone(x.status)}` : ""}${x.id === openId ? " editing" : ""}`} key={x.id}>
                 <span><strong>{x.estimate_number}</strong><small>{x.case_number} · v{x.version}{x.created_at ? ` · ${new Date(x.created_at).toLocaleDateString("it-IT")}` : ""}</small>{x.diagnosis_at && <small>📅 {t("Diagnosi del")} {new Date(x.diagnosis_at).toLocaleString("it-IT", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}</small>}</span>
-                <span className="estimate-vehicle">{x.plate && <span className="plate-chip">{x.plate}</span>}<span>{x.customer_name}</span>{x.contract_name && <small>{t("Contratto")}: {x.contract_name}</small>}{x.id === openId && <small className="editing-note">{t("In modifica qui sopra")}</small>}</span>
+                <span className="estimate-vehicle">{x.plate && <span className="plate-chip">{x.plate}</span>}{x.vehicle_name && <b className="estimate-car">{x.vehicle_name}</b>}<span>{x.customer_name}</span>{x.plate && <VehicleQuickEdit plate={x.plate} onSaved={load} />}{x.contract_name && <small>{t("Contratto")}: {x.contract_name}</small>}{x.id === openId && <small className="editing-note">{t("In modifica qui sopra")}</small>}</span>
                 <EstimateChip status={x.status} />
                 <span>{formatMoney(x.subtotal)}</span>
                 <strong>{formatMoney(x.total)}</strong>
@@ -500,6 +502,7 @@ function EstimateEditor({ id, summary, onClose, onChanged }: { id: string; summa
             {summary?.plate && <span className="plate-chip big">{summary.plate}</span>}
             <span>{estimate?.estimate_number || t("Caricamento…")}</span>
             {summary?.customer_name && <small>{summary.customer_name}</small>}
+            {summary?.plate && <VehicleQuickEdit plate={summary.plate} onSaved={onChanged} />}
           </h2>
           {estimate && <p><EstimateChip status={estimate.status} /> {t("Totale")} <strong>{formatMoney(liveTotal)}</strong> ({t("imponibile")} {formatMoney(liveSubtotal)} + {t("IVA")} {formatMoney(liveVat)})</p>}
           {estimate && (unpricedCount > 0 || dirtyCount > 0) && (
